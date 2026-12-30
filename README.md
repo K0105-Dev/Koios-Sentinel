@@ -423,3 +423,31 @@ For managed upgrades run the newer installer with `install`. Use
 `python3 install.py remove` to remove managed releases and links. Reports,
 settings, audit records and unrelated files remain. Rollback switches the
 application binaries only. It does not revert database migrations or host updates.
+
+### Windows observation preview (amd64)
+
+Build with Go on PATH using `python3 packaging/windows/build.py`. The unsigned
+archive in dist contains a Windows worker, payload checksum and PowerShell
+installer. It has been cross-built on Linux. Windows runtime validation remains
+outstanding. Use a disposable Windows test account for acceptance.
+
+From the extracted directory in a non-elevated Windows PowerShell session,
+run `./install.ps1 install`. The installer registers a limited interactive
+daily task for 09:00 with missed-start catch-up. Repeating installation stages
+a replacement. `./install.ps1 rollback` restores the previous binary and
+`./install.ps1 remove` removes the task and managed binaries while retaining
+reports. Checksums detect corruption. Verify the source of the archive separately.
+
+The worker under `%LOCALAPPDATA%\Koios Sentinel\bin` accepts `scan`, `stop`
+and `resume`. It requests custom scans of the profile Downloads folder and
+user temporary directory with Defender command-line remediation disabled.
+Existing real-time protections remain in effect. Command access depends on
+local Defender permissions. The worker does not elevate. The stop flag blocks
+new attempts and cancels the command process. Defender engine cancellation
+has not been verified.
+
+Local JSON reports under `%LOCALAPPDATA%\Koios Sentinel\state\reports` use
+the version 2 event envelope. Coverage counts command checks only. Exit 2
+requires investigation and does not establish a detection. The worker retries
+failed commands once. Windows dashboard, review queue, popup delivery and
+native Service Control Manager integration remain pending.

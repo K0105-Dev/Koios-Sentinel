@@ -1,0 +1,19 @@
+"""Cross-build the observation worker and package the per-user task installer."""
+import hashlib
+import os
+from pathlib import Path
+import subprocess
+import zipfile
+
+repo = Path(__file__).resolve().parents[2]
+dest = repo / 'dist/windows'
+dest.mkdir(parents=True, exist_ok=True)
+exe = dest / 'koios-service.exe'
+subprocess.run(['go', 'build', '-trimpath', '-o', exe, '.'], cwd=repo / 'service',
+               env=dict(os.environ, GOOS='windows', GOARCH='amd64', CGO_ENABLED='0'), check=True)
+archive = dest.parent / 'koios-windows-amd64.zip'
+with zipfile.ZipFile(archive, 'w', zipfile.ZIP_DEFLATED) as bundle:
+    bundle.write(exe, exe.name)
+    bundle.writestr(exe.name + '.sha256', hashlib.sha256(exe.read_bytes()).hexdigest())
+    bundle.write(Path(__file__).with_name('install.ps1'), 'install.ps1')
+print(archive)

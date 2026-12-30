@@ -256,3 +256,14 @@ The existing live pilot uses unmanaged unit files and was left in place.
 This offline test skips user manager activation. Fresh desktop activation,
 rollback between distinct releases, service migration, and second-device
 acceptance remain open.
+
+## Windows observation preview
+
+Built the amd64 Windows Go worker and per-user Task Scheduler installer archive.
+Go adapter tests passed for fixed custom scan arguments, ambiguous outcomes,
+failures, timeouts, retry severity and scoped retention. Windows-targeted go vet,
+PowerShell syntax parsing and archive checksum verification passed on Linux.
+The worker records local version 2 observations. No Windows host, live Defender
+scan, interactive task registration, upgrade, rollback or removal was tested.
+The scheduled worker is an initial Windows deployment path. Full Windows
+service integration, alerts and downstream review remain outstanding.
