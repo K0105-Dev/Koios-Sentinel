@@ -6,6 +6,7 @@ import time
 from .events import new_report, finish_report
 
 UNITS = {'koios-sentinel.service': 'Daily scan',
+         'koios-sentinel-inventory.service': 'Software inventory',
          'koios-sentinel-jobs.service': 'Weekly scan',
          'koios-sentinel-review.service': 'Cloud review'}
 STALL_SECONDS = 300

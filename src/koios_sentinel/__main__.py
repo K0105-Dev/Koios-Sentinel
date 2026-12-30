@@ -48,6 +48,7 @@ def main(argv=None):
     report = commands.add_parser('report', help='show a stored report')
     report.add_argument('id')
     report.add_argument('--redacted', action='store_true')
+    commands.add_parser('inventory', help='record installed packages and cached update offers')
     commands.add_parser('watchdog', help='check scheduled workers for failures and inactivity')
     commands.add_parser('pilot', help='show seven local days of daily scan evidence')
     commands.add_parser('status', help='show observation and stop state')
@@ -139,6 +140,14 @@ def main(argv=None):
     try:
         store = Store(args.state_dir)
         policy = Policy(store)
+        if args.command == 'inventory':
+            from .inventory import collect
+            try:
+                result = collect(store)
+            except InterruptedError:
+                return 3
+            print(json.dumps(redacted(result), indent=2))
+            return 2 if result['status'] == 'failed' else 1 if result['status'] == 'incomplete' else 0
         if args.command == 'watchdog':
             from .watchdog import check as check_workers
             results = check_workers(store)

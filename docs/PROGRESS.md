@@ -125,3 +125,15 @@ The installed user timer first ran successfully at 11:23 PST on 30 December 2026
 The timer invokes `koios-sentinel watchdog` each minute. It samples the daily scan, weekly scan and review services through the user manager. A failed invocation or five minutes without a CPU counter change creates one urgent local report, review queue entry and persistent alert per invocation. Monitoring continues during maintenance and emergency stop. Desktop delivery requires a running desktop session. The watchdog never restarts workers.
 
 CPU inactivity is a heuristic. I/O waits may trigger a warning and a busy loop may escape detection. Monitoring gaps over 150 seconds reset the inactivity window. Missing accounting is reported as unavailable. Manual processes, monthly instances and services that fail and reset between samples remain outside this check.
+
+## Daily inventory pilot
+
+Installed and enabled the inventory user timer and added the service to watchdog
+sampling. On 30 December the installed service recorded 3,441 packages across
+APT and Snap with 125 cached offers requiring review, 75 packages without a
+verified updater and 33 with unknown update availability. Flatpak was unavailable.
+The stored report correctly marked coverage incomplete. The next timer activation
+was scheduled for 31 December at 09:04 PST. All 96 Python tests passed.
+
+Remaining work includes Snap and Flatpak offer checks, unmanaged software discovery,
+freshness and security classification, approval and rollback. No updates were installed.

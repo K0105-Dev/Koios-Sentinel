@@ -120,6 +120,9 @@ def redacted(report):
             result['checks_summary'] = {name: {'status': report['observations'][name]['status'],
                                               'changed': name in report.get('changed_checks', [])}
                 for name in ('updates', 'firewall', 'encryption', 'administrators', 'startup')}
+        if report['event_type'] == 'inventory':
+            result['package_counts'] = {key: report['package_counts'][key] for key in (
+                'installed', 'review_required', 'updater_unverified', 'update_unknown', 'no_cached_offer')}
         if report['event_type'] == 'wazuh':
             result.update({key: report[key] for key in ('duplicate_count', 'ignored_count', 'rootkit_indicator_count', 'integrity_alert_count')})
         if report['event_type'] == 'integrity':

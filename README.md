@@ -340,3 +340,16 @@ interrupted; a live worker's record is never reclaimed merely due to age.
 The dashboard shows due dates and deferral reasons. Ordinary CLI/daily scans also
 observe emergency stop and maintenance mode during scanning. No update or repair
 authority is granted by enabling this observation schedule.
+
+### Daily software inventory
+
+Run `koios-sentinel inventory` to save local package details and print aggregate
+counts. Use `koios-sentinel report ID` to inspect installed versions, cached APT
+offers, packages marked local and the reboot marker. APT offers remain unclassified
+and require review. Snap and Flatpak checks cover installed versions only.
+Standalone software, repository freshness and missing backends remain explicit
+gaps. No repository refresh, update installation or restart is performed.
+
+The user inventory timer runs at 09:00 local time with up to 15 minutes of jitter
+and persistent catch-up. Stop and maintenance controls pause collection. Exit
+codes 1, 2 and 3 indicate partial coverage, failure and paused collection.
