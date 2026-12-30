@@ -184,3 +184,16 @@ outage grouping, expiry, service deduplication and timeline navigation.
 Only failed user services are collected automatically here. Application-specific
 error hooks, DNS and firewall evidence, recovery actions and outcome verification
 remain outstanding. Grouping is provisional and never authorizes a repair.
+
+## APT simulation and decision recheck
+
+Installed the CLI, policy and update preview modules. An unprivileged simulation
+of dictionaries-common showed 1.31.4 to 1.31.5 and an administrative policy
+hold. A second simulation requiring package removals was rejected. No owner
+decision was entered on the live host. 112 Python tests passed, including
+changed dependencies, unrecognized transactions and emergency stop.
+
+APT metadata freshness, security classification, origin trust, restart impact
+and restoration remain unverified. This preview is simulation-only. Live
+execution grants, crash reconciliation for mutations and fresh OS authentication
+remain outstanding.

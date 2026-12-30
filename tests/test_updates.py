@@ -1,0 +1,73 @@
+from pathlib import Path
+import tempfile
+import unittest
+from unittest.mock import patch
+
+from koios_sentinel.policy import Policy, classify
+from koios_sentinel.store import Store
+from koios_sentinel.updates import apt_preview
+
+
+class UpdateTests(unittest.TestCase):
+    def setUp(self):
+        directory = tempfile.TemporaryDirectory()
+        self.addCleanup(directory.cleanup)
+        self.policy = Policy(Store(Path(directory.name)))
+        self.plan = """1 upgraded, 1 newly installed, 0 to remove and 2 not upgraded.
+Inst app [1] (2 stable [amd64])
+Inst dependency (3 stable [amd64])
+Conf dependency (3 stable [amd64])
+Conf app (2 stable [amd64])"""
+        self.calls = []
+
+    def run_command(self, argv):
+        self.calls.append(argv)
+        if argv[0].endswith('apt-cache'):
+            return dict(ok=True, text='app:\n  Installed: 1\n  Candidate: 2\n')
+        if argv[0].endswith('dpkg'):
+            return dict(ok=True)
+        self.assertEqual(argv, ['/usr/bin/apt-get', '--simulate', '--no-remove', '--only-upgrade', 'install', 'app=2'])
+        return dict(ok=True, text=self.plan)
+
+    def test_plan_is_administrative_and_records_previous_versions(self):
+        action = apt_preview('app', self.run_command)
+        self.assertEqual(classify(action)['level'], 'administrative')
+        self.assertTrue(action.parameters['simulation_only'])
+        self.assertEqual([r['installed'] for r in action.parameters['changes']], ['1', None])
+        self.assertFalse(self.policy.preview(action)['executable'])
+
+    def test_changed_dependency_invalidates_and_cannot_be_reused(self):
+        request = self.policy.request(apt_preview('app', self.run_command))
+        self.plan = self.plan.replace('(3 stable', '(4 stable')
+        with patch('koios_sentinel.updates.apt_preview', return_value=apt_preview('app', self.run_command)):
+            result = self.policy.decide(request['id'], request['fingerprint'], True)
+        self.assertEqual(result['state'], 'invalidated')
+        self.assertEqual(self.policy.history()[0]['event'], 'action_invalidated')
+        with self.assertRaises(ValueError):
+            self.policy.decide(request['id'], request['fingerprint'], True)
+
+    def test_unavailable_recheck_and_denial(self):
+        action = apt_preview('app', self.run_command)
+        with patch('koios_sentinel.updates.apt_preview', side_effect=ValueError('missing')) as probe:
+            for approve, state in [(False, 'denied'), (True, 'invalidated')]:
+                req = self.policy.request(action)
+                self.assertEqual(self.policy.decide(req['id'], req['fingerprint'], approve)['state'], state)
+            probe.assert_called_once()
+
+    def test_invalid_targets_and_incomplete_transactions(self):
+        for name in ('--option', 'app=2', 'app*', '../app', 'app other'):
+            with self.assertRaises(ValueError):
+                apt_preview(name, self.run_command)
+        self.assertEqual(self.calls, [])
+        valid = self.plan
+        for plan in (valid + '\nRemv pkg [1]', valid.replace('1 newly', '2 newly'),
+                     valid.split('Conf')[0], valid.replace('[1]', '[4]')):
+            self.plan = plan
+            with self.assertRaises(ValueError):
+                apt_preview('app', self.run_command)
+
+    def test_stop_blocks_decision_even_for_new_request(self):
+        self.policy.control('emergency_stop', True)
+        req = self.policy.request(apt_preview('app', self.run_command))
+        with patch('koios_sentinel.updates.apt_preview', return_value=apt_preview('app', self.run_command)):
+            self.assertEqual(self.policy.decide(req['id'], req['fingerprint'], True)['state'], 'cancelled')

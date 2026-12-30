@@ -64,6 +64,9 @@ def main(argv=None):
     commands.add_parser('prune', help='delete local reports older than 30 days')
     maintenance = commands.add_parser('maintenance', help='pause/resume nonessential work')
     maintenance.add_argument('mode', choices=('on', 'off'))
+    update = commands.add_parser('update-preview', help='simulate one cached APT upgrade and its dependencies')
+    update.add_argument('package')
+    update.add_argument('--request', action='store_true', help='record a simulation-only review request')
     preview = commands.add_parser('preview', help='preview a proposed action JSON file; never executes it')
     preview.add_argument('file', type=Path)
     preview.add_argument('--request', action='store_true', help='record an expiring review request')
@@ -357,6 +360,12 @@ def main(argv=None):
         elif args.command == 'maintenance':
             policy.control('maintenance_mode', args.mode == 'on')
             print('Maintenance mode ' + args.mode)
+        elif args.command == 'update-preview':
+            from .updates import apt_preview
+            if store.setting('emergency_stop', False):
+                return 3
+            action = apt_preview(args.package)
+            print(json.dumps(policy.request(action) if args.request else policy.preview(action), indent=2))
         elif args.command == 'preview':
             data = json.loads(args.file.read_text())
             if not isinstance(data, dict):
@@ -367,7 +376,10 @@ def main(argv=None):
                 raise ValueError('Invalid action fields: ' + str(exc)) from exc
             print(json.dumps(policy.request(action) if args.request else policy.preview(action), indent=2))
         elif args.command == 'decide':
-            print(json.dumps(policy.decide(args.id, args.fingerprint, args.decision == 'approve'), indent=2))
+            result = policy.decide(args.id, args.fingerprint, args.decision == 'approve')
+            print(json.dumps(result, indent=2))
+            if result['state'] in ('expired', 'invalidated', 'cancelled'):
+                return 3
         elif args.command == 'audit':
             print(json.dumps(policy.history(), indent=2))
         elif args.command == 'prune':

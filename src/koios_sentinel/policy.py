@@ -140,9 +140,20 @@ class Policy:
         """Record a decision for the displayed preview, never an execution grant."""
         if type(approve) is not bool:
             raise ValueError('An explicit approve/deny decision is required')
+        preview = self.get(request_id)
+        action = Action(**preview['action'])
+        verified = action.fingerprint() == preview['fingerprint'] and classify(action)['level'] == preview['level']
+        if (approve and verified and not self.store.setting('emergency_stop', False) and preview['state'] == 'pending' and not preview['expired']
+                and fingerprint == preview['fingerprint'] and action.operation == 'install_update'
+                and action.parameters.get('adapter') == 'apt_simulation'):
+            from .updates import apt_preview
+            try:
+                verified = apt_preview(action.target).fingerprint() == fingerprint
+            except (OSError, ValueError):
+                verified = False
         with self.store.connect() as db:
             db.execute('BEGIN IMMEDIATE')
-            row = db.execute('SELECT fingerprint, expires_at, state FROM action_requests WHERE id = ?',
+            row = db.execute('SELECT fingerprint, expires_at, state, action, level FROM action_requests WHERE id = ?',
                              (request_id,)).fetchone()
             if row is None:
                 raise ValueError('Action request not found')
@@ -151,7 +162,16 @@ class Policy:
             if row[2] != 'pending':
                 raise ValueError('This request already has a decision')
             now = utcnow()
-            state = 'expired' if row[1] <= now else 'approved' if approve else 'denied'
+            if row[1] <= now:
+                state = 'expired'
+            elif not approve:
+                state = 'denied'
+            elif not verified or row[3] != action.canonical() or row[4] != preview['level']:
+                state = 'invalidated'
+            elif db.execute("SELECT 1 FROM settings WHERE key='emergency_stop' AND value='true'").fetchone():
+                state = 'cancelled'
+            else:
+                state = 'approved'
             db.execute('UPDATE action_requests SET state = ?, decided_at = ? WHERE id = ?',
                        (state, now, request_id))
             self._audit(db, 'action_' + state, request_id)

@@ -1,0 +1,63 @@
+"""Observation-only APT transaction planning and exact preview revalidation."""
+import re
+
+from .policy import Action
+from .system_snapshot import command
+
+PACKAGE = r'[a-z0-9][a-z0-9+.-]+(?::[a-z0-9-]+)?'
+VERSION = r'[0-9][a-zA-Z0-9.+:~_-]*'
+
+
+def apt_preview(package, runner=command):
+    if not isinstance(package, str) or not re.fullmatch(PACKAGE, package):
+        raise ValueError('Expected one installed Debian package name')
+    policy = runner(['/usr/bin/apt-cache', 'policy', package])
+    if not policy['ok']:
+        raise ValueError('APT candidate metadata unavailable')
+    installed = re.findall(r'^  Installed: (' + VERSION + r')$', policy['text'], re.M)
+    candidate = re.findall(r'^  Candidate: (' + VERSION + r')$', policy['text'], re.M)
+    if len(installed) != 1 or len(candidate) != 1 or installed == candidate:
+        raise ValueError('No distinct installed and candidate versions available')
+    if not runner(['/usr/bin/dpkg', '--compare-versions', installed[0], 'lt', candidate[0]])['ok']:
+        raise ValueError('Candidate is not a verified upgrade')
+    result = runner(['/usr/bin/apt-get', '--simulate', '--no-remove', '--only-upgrade',
+                     'install', package + '=' + candidate[0]])
+    if not result['ok']:
+        raise ValueError('APT could not simulate this upgrade without removals')
+    changes, configured = {}, {}
+    summary = None
+    for line in result['text'].splitlines():
+        counts = re.fullmatch(r'(\d+) upgraded, (\d+) newly installed, (\d+) to remove and \d+ not upgraded\.', line)
+        if counts:
+            if summary is not None:
+                raise ValueError('Ambiguous APT summary')
+            summary = tuple(map(int, counts.groups()))
+        if not line.startswith(('Inst ', 'Conf ', 'Remv ', 'Purg ')):
+            continue
+        match = re.fullmatch(r'(Inst|Conf) (' + PACKAGE + r')(?: \[(' + VERSION +
+                             r')\])? \((' + VERSION + r') ([^()]+)\)', line)
+        if not match:
+            raise ValueError('Unsupported package change in APT simulation')
+        operation, name, previous, version, origin = match.groups()
+        if operation == 'Inst':
+            if name in changes:
+                raise ValueError('Duplicate package change')
+            changes[name] = dict(package=name, installed=previous, candidate=version, source=origin,
+                                 classification='unclassified')
+        else:
+            if name in configured or previous is not None:
+                raise ValueError('Unexpected configuration step')
+            configured[name] = version
+    new = sum(row['installed'] is None for row in changes.values())
+    if summary != (len(changes) - new, new, 0) or configured != {k: v['candidate'] for k,v in changes.items()}:
+        raise ValueError('APT transaction coverage is incomplete')
+    target = changes.get(package)
+    if not target or target['installed'] != installed[0] or target['candidate'] != candidate[0]:
+        raise ValueError('Target version differs from cached candidate or installed version')
+    return Action('install_update', package, {
+        'adapter': 'apt_simulation', 'changes': list(changes.values()),
+        'restart': 'unknown', 'urgency': 'unknown',
+        'recovery': 'Prior versions recorded. Package availability and restoration are unverified.',
+        'simulation_only': True,
+    }, 'Review cached APT upgrade and dependency changes', requires_elevation=True,
+        update_class='unclassified', disruptive=True, reversible=False)

@@ -366,3 +366,16 @@ install `systemd/koios-sentinel.desktop` in `~/.config/autostart/` and the
 matching service in `~/.config/systemd/user/`. The tray helper requires
 GTK 3 and PyGObject for /usr/bin/python3. The dashboard and notification loop
 can also run without the tray using `desktop` on its own.
+
+### Preview an APT upgrade
+
+Run `koios-sentinel update-preview PACKAGE` to inspect the cached candidate,
+affected packages, versions and recovery limitations. Add `--request` to record
+a simulation-only review request. APT runs with simulation and removal protection.
+The preview rejects unsupported transaction output, mismatched package counts,
+downgrades of the requested target and missing configuration steps.
+
+An approval decision on this preview repeats the simulation and compares the
+transaction fingerprint. Changed or unavailable evidence invalidates the
+request. Use a new preview after invalidation. Denial skips the second probe.
+The decision records review only. No install, rollback or authentication runs.
