@@ -218,6 +218,10 @@ class ReviewQueue:
                 (json.dumps(result), utcnow(), report_id))
             if not cursor.rowcount:
                 raise ValueError('Report not found or a review is in progress')
+            raw = db.execute('SELECT body FROM reports WHERE id = ?', (report_id,)).fetchone()
+            if json.loads(raw[0])['event_type'] == 'monthly_review':
+                from .alerts import enqueue
+                enqueue(db, report_id, 'monthly_review')
         return result
 
     def claim(self, lease_seconds=240):
@@ -270,6 +274,9 @@ class ReviewQueue:
                 ('failed' if error else 'reviewed', json.dumps(result) if result is not None else None,
                  error, None if error else utcnow(), retry_at, report_id, claim['lease_token']))
             if updated.rowcount:
+                if result is not None and claim['report']['event_type'] == 'monthly_review':
+                    from .alerts import enqueue
+                    enqueue(db, report_id, 'monthly_review')
                 if error and error != 'invalid_response':
                     db.execute('INSERT OR REPLACE INTO settings VALUES (?, ?)',
                                ('review_backoff_until', json.dumps(retry_at)))

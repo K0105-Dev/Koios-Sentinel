@@ -13,7 +13,7 @@ Source: the owner's Koios Sentinel implementation plan, dated 29 December 2026. 
 
 ## Validation (latest checks: 30 December 2026 local time)
 
-- Fifty Python tests and four Chromium browser tests passed, including timeout findings, privacy, stop/retry and retention behavior.
+- Sixty-three Python tests and six Chromium browser tests passed, including timeout findings, privacy, stop/retry and retention behavior.
 - Actual ClamAV 1.4.7 scanned a benign text file and an empty file: completed, 2/2 files, no findings, signature age approximately 21 hours.
 - Real unreadable-file check passed: incomplete coverage, one scanned file and one skipped file. Missing-scanner check passed: failed, no files claimed scanned.
 - Editable package installation and CLI entry point are checked locally.
@@ -31,7 +31,7 @@ Source: the owner's Koios Sentinel implementation plan, dated 29 December 2026. 
 
 - Bundled React UI for scan history, local coverage/finding details, pending reviews and audit history.
 - Loopback-only HTTP API with per-process bearer token, strict Host/Origin checks, no-store responses and restrictive content security policy.
-- No mutation endpoints or external page requests. Scanner text renders as text, not HTML.
+- Authenticated alert acknowledgement endpoints; no host-maintenance/approval endpoint or external page requests. Scanner text renders as text, not HTML.
 - Browser tests verify navigation, report evidence, offline requests, token handling and mobile layout. API tests verify authorization, cross-site rejection and traversal rejection.
 
 ## Implemented: subscription-backed review queue
@@ -60,6 +60,15 @@ Source: the owner's Koios Sentinel implementation plan, dated 29 December 2026. 
 - Redaction tests exclude source/agent names, IPs, paths, descriptions, raw logs and hashes. Malformed and unsupported/new-format records are incomplete coverage, not a clean endpoint.
 - Unit/browser fixtures validate the importer and evidence display. A separate CLI acceptance run verified import, hold creation, duplicate suppression and explicit release. No Wazuh manager/agent has been installed or connected; live integration, 5.x format support and real-time forwarding remain outstanding.
 
+## Implemented: persistent interactive alerts
+
+- Transactional alert enqueue for urgent findings and a failed retry; monthly-review completion hook (monthly collector pending).
+- Leases, snooze/dismiss state, failed-delivery backoff, stale-callback protection and preservation across restarts.
+- Desktop session owns dashboard and popup dispatcher; buttons open local details, snooze or dismiss. Alerts continue during maintenance/emergency stop and cannot authorize actions or remove evidence holds.
+- Authenticated, bounded dashboard acknowledgement API with Host/Origin checks and bearer token; browser tests verify snooze persistence, dismissal and popup report links.
+- Native notify-send acceptance passed on an isolated DBus for all three actions and passive close. The real desktop advertises action support. No popup or alarm was sent to the real desktop during these tests.
+- Desktop CLI acceptance verified authenticated startup with an empty queue and clean shutdown; the graphical-session service template validates with the checkout executable. Tray controls and complete live desktop-session rollout validation remain outstanding.
+
 ## Owner completion notification
 
 The owner requested an audible alarm when the entire project is finished and verified. A local `koios-completion.path` unit is active, watching `~/.local/state/koios-sentinel/completion.ready`. Its helper sends a desktop notification and plays the system alarm, then records results in `completion-signal.json`. No readiness marker has been created and no alarm has been triggered. Create that marker only after the full completion audit passes; intermediate commits do not count as completion.
@@ -77,7 +86,7 @@ The owner requested an audible alarm when the entire project is finished and ver
 
 1. Extend the policy/audit foundation with adapter-verified facts, atomic single-use execution grants and crash reconciliation. No privileged executor until fresh OS authentication and interruption handling are validated.
 2. Wazuh live test-manager/agent integration, real-time forwarding and 5.x format support. Local integrity monitoring, 4.x export ingestion and evidence holds are implemented; live rootkit/file-change/offline-scanning acceptance remains outstanding.
-3. Add tray/interactive alerts. The Codex review adapter, durable retry queue and validated responses are implemented; live-provider integration and unattended operation remain to be verified. No reports have been uploaded.
+3. Add tray controls and validate live desktop session/notifications. Persistent interactive alert delivery and dashboard controls are implemented. The Codex review adapter, durable retry queue and validated responses are implemented; live-provider integration and unattended operation remain to be verified. No reports have been uploaded.
 4. Read-only inventory, health and diagnostics; incident grouping across apps; monthly baseline comparison and missing-evidence reporting.
 5. Preview/recovery workflow, maintenance mode, durable interrupted-action handling, watchdog; named routine operations remain disabled until explicit owner enablement after the pilot.
 6. Update adapters and approval-aware application, fresh polkit authentication, rollback tests on a disposable system.

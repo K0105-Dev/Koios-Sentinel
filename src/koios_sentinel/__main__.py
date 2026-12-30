@@ -8,6 +8,7 @@ import sqlite3
 from pathlib import Path
 import sys
 
+from .alerts import Alerts
 from .integrity import Integrity
 from .policy import Action, Policy
 from .review import ReviewError, ReviewQueue
@@ -56,7 +57,7 @@ def main(argv=None):
     decision.add_argument('fingerprint', help='fingerprint of the exact displayed action')
     decision.add_argument('decision', choices=('approve', 'deny'))
     commands.add_parser('audit', help='show local action/control audit history')
-    dashboard = commands.add_parser('dashboard', help='serve the local read-only dashboard')
+    dashboard = commands.add_parser('dashboard', help='serve local reports and alert controls')
     dashboard.add_argument('--port', type=positive, default=8765)
     reviews = commands.add_parser('review', help='manage opt-in Codex subscription reviews')
     review_commands = reviews.add_subparsers(dest='review_command', required=True)
@@ -96,13 +97,36 @@ def main(argv=None):
     release = wazuh_commands.add_parser('release', help='release a preservation hold after owner review')
     release.add_argument('id')
     release.add_argument('--reason', required=True)
+    desktop = commands.add_parser('desktop', help='run dashboard and interactive desktop alerts')
+    desktop.add_argument('--port', type=positive, default=8765)
+    alerts = commands.add_parser('alerts', help='list or acknowledge local alerts')
+    alert_commands = alerts.add_subparsers(dest='alert_command', required=True)
+    listing = alert_commands.add_parser('list')
+    listing.add_argument('--all', action='store_true')
+    for name in ('dismiss', 'snooze'):
+        choice = alert_commands.add_parser(name)
+        choice.add_argument('id')
+        if name == 'snooze':
+            choice.add_argument('--minutes', type=positive, default=15)
     args = parser.parse_args(argv)
-    if args.command == 'dashboard' and args.port > 65535:
+    if args.command in ('dashboard', 'desktop') and args.port > 65535:
         parser.error('port must be between 1 and 65535')
     os.umask(0o077)
     try:
         store = Store(args.state_dir)
         policy = Policy(store)
+        if args.command == 'desktop':
+            from .desktop import run_desktop
+            run_desktop(store, args.port)
+            return 0
+        if args.command == 'alerts':
+            alerts = Alerts(store)
+            if args.alert_command == 'list':
+                result = alerts.items(active_only=not args.all)
+            else:
+                result = alerts.choose(args.id, args.alert_command, getattr(args, 'minutes', 15))
+            print(json.dumps(result, indent=2))
+            return 0
         if args.command == 'wazuh':
             adapter = Wazuh(store)
             if args.wazuh_command == 'holds':

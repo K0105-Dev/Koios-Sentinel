@@ -3,13 +3,14 @@ import {createRoot} from 'react-dom/client';
 import './style.css';
 
 const fragment = new URLSearchParams(window.location.hash.slice(1));
+const initialReportId = fragment.get('report');
 const token = fragment.get('token') || sessionStorage.getItem('koios-session') || '';
 if (fragment.has('token')) {
   sessionStorage.setItem('koios-session', token);
   history.replaceState(null, '', window.location.pathname);
 }
-async function api(path) {
-  const response = await fetch('/api/' + path, {headers: {Authorization: 'Bearer ' + token}, cache: 'no-store'});
+async function api(path, options={}) {
+  const response = await fetch('/api/' + path, {...options, headers: {Authorization: 'Bearer ' + token, ...(options.body ? {'Content-Type':'application/json'} : {})}, cache: 'no-store'});
   const data = await response.json();
   if (!response.ok) throw new Error(data.error || 'Could not load local state');
   return data;
@@ -41,14 +42,18 @@ function App() {
   async function refresh() {
     setLoading(true);
     try {
-      const [status, reports, reviews, audit, holds] = await Promise.all(['status','reports','reviews','audit','holds'].map(api));
-      setData({status, reports, reviews, audit, holds}); setError('');
+      const [status, reports, reviews, audit, holds, alerts] = await Promise.all(['status','reports','reviews','audit','holds','alerts'].map(path => api(path)));
+      setData({status, reports, reviews, audit, holds, alerts}); setError('');
     } catch (e) { setError(e.message); }
     finally { setLoading(false); }
   }
-  useEffect(() => { refresh(); const timer = setInterval(refresh, 30000); return () => clearInterval(timer); }, []);
+  useEffect(() => { refresh(); if (initialReportId) inspect(initialReportId); const timer = setInterval(refresh, 30000); return () => clearInterval(timer); }, []);
   async function inspect(id) {
-    try { setSelected(await api('reports/' + encodeURIComponent(id))); setError(''); }
+    try { setSelected(await api('reports/' + encodeURIComponent(id))); setError(''); return true; }
+    catch (e) { setError(e.message); return false; }
+  }
+  async function chooseAlert(id, action) {
+    try { await api('alerts/' + encodeURIComponent(id), {method:'POST', body:JSON.stringify({action, minutes:15})}); await refresh(); }
     catch (e) { setError(e.message); }
   }
   const urgent = data?.reports.filter(r => r.severity === 'urgent').length || 0;
@@ -69,6 +74,10 @@ function App() {
         <div><span>URGENT REPORTS</span><strong className={urgent ? 'danger-text' : ''}>{urgent}</strong><small>Among the latest 100 reports</small></div>
         <div><span>AWAITING REVIEW</span><strong>{pending}</strong><small>{data?.status.cloud_review_enabled ? 'Pending or waiting to retry' : 'Stored locally until configured'}</small></div>
       </section>
+      {data?.alerts.length > 0 && <section className="panel" aria-label="Active alerts"><div className="panel-heading"><h2>Alerts</h2><span>{data.alerts.length} to review</span></div>
+        {data.alerts.map(alert => <div className="queue-row" key={alert.id}><div><strong>{({urgent_finding:'Urgent finding', rootcheck:'Rootcheck evidence', scan_failed:'Scan failed after retry', monthly_review:'Monthly review ready'})[alert.kind] || 'Report needs review'}</strong><p>{alert.state === 'snoozed' ? 'Reminder after ' + date(alert.due_at) : alert.last_error ? 'Desktop delivery: ' + alert.last_error.replaceAll('_', ' ') : 'Review the local evidence before taking action.'}</p></div>
+          <Badge value={alert.state}/><div className="alert-actions"><button onClick={async () => {if(await inspect(alert.report_id)) await chooseAlert(alert.id, 'details');}}>View details</button><button onClick={() => chooseAlert(alert.id, 'snooze')}>Remind me later</button><button onClick={() => chooseAlert(alert.id, 'dismiss')}>Dismiss</button></div></div>)}
+      </section>}
       {data?.holds.length > 0 && <section className="panel" aria-label="Preserved evidence"><div className="panel-heading"><h2>Preserved evidence</h2><span>{data.holds.length} reports on hold</span></div>
         <p className="panel-copy">Suspected rootkit indicators need review from a trusted environment. These reports stay local beyond normal retention until you release the hold. An indicator is not confirmation of compromise.</p>
         {data.holds.map(hold => <div className="queue-row" key={hold.report.id}><div><strong>Rootcheck evidence</strong><p>{date(hold.report.started_at)} · {hold.report.finding_count} findings</p></div><Badge value="urgent"/><button onClick={() => inspect(hold.report.id)}>Review evidence</button></div>)}

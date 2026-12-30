@@ -60,3 +60,23 @@ test('rootcheck evidence remains visible with trusted-environment guidance', asy
   await expect(page.locator('img')).toHaveCount(0);
   await expect(page.getByText('Rootcheck indicator: <img src=x onerror=alert(1)>', {exact:false}).first()).toBeVisible();
 });
+
+
+test('alert snooze and dismiss persist without removing held evidence', async ({page}) => {
+  await page.goto('/#token=fixture-session');
+  const active = page.getByRole('region', {name:'Active alerts'});
+  const rootcheck = active.locator('.queue-row').filter({hasText:'Rootcheck evidence'});
+  await rootcheck.getByRole('button', {name:'Remind me later'}).click();
+  await expect(rootcheck).toContainText('snoozed');
+  await page.reload();
+  await expect(rootcheck).toContainText('snoozed');
+  await rootcheck.getByRole('button', {name:'Dismiss', exact:true}).click();
+  await expect(rootcheck).toHaveCount(0);
+  await expect(page.getByRole('region', {name:'Preserved evidence'})).toBeVisible();
+});
+
+test('popup report link opens authenticated details', async ({page}) => {
+  await page.goto('/#token=fixture-session&report=fixture-scan');
+  await expect(page.getByRole('heading', {name:'Report details'})).toBeVisible();
+  await expect(page.getByRole('heading', {name:'Coverage gaps (1)'})).toBeVisible();
+});

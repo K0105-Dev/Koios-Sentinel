@@ -98,7 +98,7 @@ Security, mixed and unclassified updates require restricted review. Elevation an
 
 Open the session link printed by the CLI. The server listens only on `127.0.0.1:8765` (`--port` chooses another port). Keep the link private: it contains a random access token. The browser removes the token from the address bar and keeps it in session storage for refreshes. Restarting the server rotates the token. This protects against unauthenticated local HTTP requests and cross-site access; it is not a defense against malware already running as your desktop user.
 
-The dashboard works offline and reads the latest 100 reports, review queue entries and audit events. It has no mutation endpoint. Private paths are shown only in authenticated report details. Assets are bundled with the package; Node is required only when rebuilding the frontend.
+The dashboard works offline and reads the latest 100 reports, review queue entries and audit events. Its authenticated write endpoints only acknowledge, snooze or dismiss alerts; no host-maintenance or action-approval endpoint exists. Private paths are shown only in authenticated report details. Assets are bundled with the package; Node is required only when rebuilding the frontend.
 
 ```sh
 cd frontend
@@ -210,3 +210,45 @@ koios-sentinel wazuh release REPORT_ID --reason "Reviewed from a trusted environ
 ```
 
 Release restores normal retention and records the reason; it does not declare the device safe. An already-expired report can be removed by the next prune. Once a report is pruned, its deduplication entries also expire, so reimporting a historical source may create a fresh observation. Backups or separately archived exports have their own retention.
+
+
+## Desktop alerts
+
+Run the desktop session to keep the local dashboard available and deliver interactive notifications:
+
+```sh
+koios-sentinel desktop
+```
+
+Open the private session link printed by that command for routine reports. The desktop session owns the dashboard port; do not also start `dashboard` on the same port. It checks for pending notifications every two seconds when idle and delivers one popup at a time. Each popup waits up to 65 seconds for a response before leaving the alert available in the dashboard.
+
+Urgent findings and a scan that fails after its retry create alerts in the same transaction as the report. Validated monthly-review responses also create an alert (the monthly collector itself is still pending). Alerts survive restarts; failed desktop delivery backs off. No cloud connection is required. Alerts continue during maintenance mode and emergency stop, even though those controls pause observation/change work as documented above.
+
+Popups offer **View details**, **Remind me later** (15 minutes), and **Dismiss**. View details opens the authenticated local report. The dashboard has the same controls, and can snooze/dismiss even when the desktop notification service is unavailable. A failed browser launch leaves the alert active. Popup text includes the device alias, counts, coverage status and report ID; private filenames and scanner evidence stay in local report details. A dismissal does not delete a report, release evidence holds or approve any action.
+
+```sh
+koios-sentinel alerts list
+koios-sentinel alerts list --all
+koios-sentinel alerts snooze ALERT_ID --minutes 15
+koios-sentinel alerts dismiss ALERT_ID
+```
+
+Linux desktop delivery requires `notify-send` and a notification server supporting actions. `gdbus` closes a timed-out popup when supported. If the graphical session or notification service is unavailable, the alert stays queued/failed for retry. Delivery is at least once: a crash after display but before saving its outcome can cause a repeat popup. A later dashboard choice overrides an older popup's response. Alert records follow their report's retention, including evidence holds.
+
+The optional desktop user service can be enabled after the normal package installation:
+
+```sh
+cp systemd/koios-sentinel-desktop.service ~/.config/systemd/user/
+systemctl --user daemon-reload
+systemctl --user enable --now koios-sentinel-desktop.service
+```
+
+It follows the graphical session and is not installed automatically. The session must provide its display and DBus environment for browser/notification access. In service mode the private dashboard link is suppressed from the journal; View details opens it from a popup. Tray controls and a persistent launcher for routine dashboard access remain to be added. Stop the service with `systemctl --user disable --now koios-sentinel-desktop.service`.
+
+Tests include an optional native-client check on a separate DBus session, requiring system PyGObject and `dbus-run-session`:
+
+```sh
+/usr/bin/python3 tests/notification_bus_acceptance.py
+```
+
+This exercises the installed `notify-send` client and simulated button/close signals without showing a notification on the real desktop. It does not sound the owner's final-completion alarm.

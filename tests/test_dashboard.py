@@ -29,10 +29,10 @@ class DashboardTests(unittest.TestCase):
         self.server.server_close()
         self.thread.join(timeout=2)
 
-    def request(self, path, auth=True, headers=None, method='GET'):
+    def request(self, path, auth=True, headers=None, method='GET', data=None):
         combined = {'Authorization': 'Bearer test-session-token'} if auth else {}
         combined.update(headers or {})
-        req = Request(self.server.origin + path, headers=combined, method=method)
+        req = Request(self.server.origin + path, headers=combined, method=method, data=data)
         try:
             response = urlopen(req, timeout=3)
         except HTTPError as exc:
@@ -53,11 +53,29 @@ class DashboardTests(unittest.TestCase):
         self.assertIn("frame-ancestors 'none'", headers['Content-Security-Policy'])
 
     def test_offline_endpoints_and_no_mutation(self):
-        for path in ('reports', 'reviews', 'audit', 'holds'):
+        for path in ('reports', 'reviews', 'audit', 'holds', 'alerts'):
             self.assertEqual(json.loads(self.request('/api/' + path)[1]), [])
         self.assertEqual(self.request('/api/reports/missing')[0], 404)
         self.assertEqual(self.request('/api/execute', method='POST')[0], 405)
         self.assertEqual(self.request('/api/missing')[0], 404)
+
+    def test_alert_controls_require_auth_and_cannot_authorize_actions(self):
+        from koios_sentinel.events import new_report, finish_report
+        report = new_report('integrity', [], 'files')
+        report.update(severity='urgent', change_counts={})
+        self.store.save(finish_report(report))
+        alert_id = self.server.alerts.items()[0]['id']
+        path = '/api/alerts/' + alert_id
+        headers = {'Content-Type': 'application/json'}
+        data = b'{"action":"dismiss"}'
+        self.assertEqual(self.request(path, auth=False, headers=headers, method='POST', data=data)[0], 401)
+        self.assertEqual(self.request(path, headers=headers | {'Origin':'https://attacker.invalid'}, method='POST', data=data)[0], 403)
+        self.assertEqual(self.request(path, headers=headers, method='POST', data=b'{"action":"approve"}')[0], 400)
+        self.assertEqual(self.request(path, headers=headers, method='POST', data=b'{"action":"snooze","minutes":0}')[0], 400)
+        self.assertEqual(self.request(path, headers=headers, method='POST', data=b' ' * 1025)[0], 413)
+        self.assertEqual(self.request(path, headers=headers, method='POST', data=data)[0], 200)
+        self.assertEqual(self.server.alerts.items(), [])
+        self.assertIsNotNone(self.store.get(report['id']))
 
     def test_static_assets_do_not_leak_token_or_files(self):
         code, body, _ = self.request('/', auth=False)

@@ -152,6 +152,17 @@ class ReviewTests(unittest.TestCase):
         self.assertEqual(again.items()[0]['report_id'], self.report['id'])
         self.assertEqual(again.items()[0]['attempts'], 0)
 
+    def test_monthly_review_alert_waits_for_validated_response(self):
+        monthly = report()
+        monthly.update(event_type='monthly_review', severity='info', coverage={'unit':'checks', 'discovered':1, 'checked':1})
+        self.store.save(monthly)
+        with self.store.connect() as db:
+            self.assertEqual(db.execute('SELECT COUNT(*) FROM alerts WHERE report_id = ?', (monthly['id'],)).fetchone()[0], 0)
+        self.queue.import_response(monthly['id'], json.dumps(response(monthly['id'])))
+        self.queue.import_response(monthly['id'], json.dumps(response(monthly['id'])))
+        with self.store.connect() as db:
+            self.assertEqual(db.execute('SELECT COUNT(*) FROM alerts WHERE report_id = ?', (monthly['id'],)).fetchone()[0], 1)
+
     def fake_codex(self, body):
         path = self.root / 'codex'
         path.write_text('#!/usr/bin/env python3\n' + body)

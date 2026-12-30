@@ -1,0 +1,21 @@
+[Unit]
+Description=Koios Sentinel dashboard and desktop alerts
+After=graphical-session.target
+PartOf=graphical-session.target
+
+[Service]
+Type=simple
+Environment=XDG_STATE_HOME=%h/.local/state
+ExecStart=%h/.local/share/koios-sentinel/venv/bin/koios-sentinel desktop
+UMask=0077
+NoNewPrivileges=yes
+Nice=10
+MemoryMax=512M
+Restart=on-failure
+RestartSec=5
+# The dashboard token is printed only for interactive CLI use.
+StandardOutput=null
+StandardError=journal
+
+[Install]
+WantedBy=graphical-session.target

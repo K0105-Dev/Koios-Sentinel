@@ -30,6 +30,13 @@ class Store:
                 CREATE TABLE IF NOT EXISTS report_holds (
                     report_id TEXT PRIMARY KEY REFERENCES reports(id) ON DELETE CASCADE,
                     reason TEXT NOT NULL, created_at TEXT NOT NULL);
+                CREATE TABLE IF NOT EXISTS alerts (
+                    id TEXT PRIMARY KEY, report_id TEXT NOT NULL REFERENCES reports(id) ON DELETE CASCADE,
+                    kind TEXT NOT NULL, state TEXT NOT NULL DEFAULT 'pending',
+                    created_at TEXT NOT NULL, due_at TEXT NOT NULL,
+                    attempts INTEGER NOT NULL DEFAULT 0, last_error TEXT,
+                    lease_token TEXT, lease_until TEXT, delivered_at TEXT,
+                    UNIQUE (report_id, kind));
                 CREATE TABLE IF NOT EXISTS settings (key TEXT PRIMARY KEY, value TEXT NOT NULL);
             ''')
 
@@ -49,6 +56,8 @@ class Store:
         db.execute('INSERT INTO reports VALUES (?, ?, ?, ?, ?)',
                    (report['id'], report['started_at'], report['status'], report['severity'], json.dumps(report)))
         db.execute('INSERT INTO reviews (report_id) VALUES (?)', (report['id'],))
+        from .alerts import enqueue_report
+        enqueue_report(db, report)
         if hold_reason:
             db.execute('INSERT INTO report_holds VALUES (?, ?, ?)',
                        (report['id'], hold_reason, datetime.now(timezone.utc).isoformat()))

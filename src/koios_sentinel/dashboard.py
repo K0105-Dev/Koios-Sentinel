@@ -6,6 +6,7 @@ from pathlib import Path
 import secrets
 from urllib.parse import unquote, urlsplit
 
+from .alerts import Alerts
 from .policy import Policy
 from .review import ReviewQueue
 from .store import redacted
@@ -18,6 +19,7 @@ class DashboardServer(ThreadingHTTPServer):
         self.store = store
         self.policy = Policy(store)
         self.reviews = ReviewQueue(store)
+        self.alerts = Alerts(store)
         self.token = token or secrets.token_urlsafe(32)
         self.web_root = Path(web_root) if web_root else Path(__file__).parent / 'web'
         super().__init__(('127.0.0.1', port), Handler)
@@ -88,6 +90,8 @@ class Handler(BaseHTTPRequestHandler):
             elif path.startswith('/api/reports/'):
                 report = store.get(path.removeprefix('/api/reports/'))
                 self.send_body(200 if report else 404, report or {'error': 'Report not found'})
+            elif path == '/api/alerts':
+                self.send_body(200, self.server.alerts.items())
             elif path == '/api/holds':
                 self.send_body(200, store.held_reports())
             elif path == '/api/reviews':
@@ -105,5 +109,27 @@ class Handler(BaseHTTPRequestHandler):
         self.send_body(200, target.read_bytes(), mimetypes.guess_type(target.name)[0] or 'application/octet-stream')
 
     def do_POST(self):
-        # There is intentionally no live action/approval endpoint in this milestone.
-        self.send_body(405, {'error': 'This dashboard is read-only'})
+        if not self.check_origin() or not self.authenticated():
+            return
+        path = unquote(urlsplit(self.path).path)
+        if not path.startswith('/api/alerts/'):
+            self.send_body(405, {'error': 'No host-changing endpoint is available'})
+            return
+        if self.headers.get('Content-Type') != 'application/json' or self.headers.get('Transfer-Encoding'):
+            self.send_body(400, {'error': 'A bounded JSON request is required'})
+            return
+        try:
+            length = int(self.headers.get('Content-Length', '0'))
+            if not 1 <= length <= 1024:
+                self.send_body(413, {'error': 'Request size must be between 1 and 1024 bytes'})
+                return
+            self.connection.settimeout(5)
+            body = json.loads(self.rfile.read(length))
+            if not isinstance(body, dict) or set(body) - {'action', 'minutes'} or body.get('action') not in ('dismiss', 'snooze', 'details'):
+                raise ValueError('Only alert acknowledgement controls are supported')
+            result = self.server.alerts.choose(path.removeprefix('/api/alerts/'), body['action'], body.get('minutes', 15))
+            self.send_body(200, result)
+        except TimeoutError:
+            self.send_body(408, {'error': 'Request timed out'})
+        except (ValueError, UnicodeError) as exc:
+            self.send_body(400, {'error': str(exc) if isinstance(exc, ValueError) and not isinstance(exc, json.JSONDecodeError) else 'Invalid JSON request'})
