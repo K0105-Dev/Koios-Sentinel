@@ -53,7 +53,7 @@ class DashboardTests(unittest.TestCase):
         self.assertIn("frame-ancestors 'none'", headers['Content-Security-Policy'])
 
     def test_offline_endpoints_and_no_mutation(self):
-        for path in ('reports', 'reviews', 'audit'):
+        for path in ('reports', 'reviews', 'audit', 'holds'):
             self.assertEqual(json.loads(self.request('/api/' + path)[1]), [])
         self.assertEqual(self.request('/api/reports/missing')[0], 404)
         self.assertEqual(self.request('/api/execute', method='POST')[0], 405)

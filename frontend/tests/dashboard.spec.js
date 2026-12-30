@@ -33,7 +33,7 @@ test('mobile layout and missing authentication', async ({page}) => {
   await expect(page.getByRole('alert')).toContainText('session link');
   await page.goto('/#token=fixture-session');
   await page.reload();
-  await expect(page.getByRole('heading', {name:'Scan history', exact:true})).toBeVisible();
+  await expect(page.getByRole('heading', {name:'Report history', exact:true})).toBeVisible();
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
   await page.screenshot({path:'test-results/dashboard-mobile.png', fullPage:true});
 });
@@ -48,4 +48,15 @@ test('file-integrity reports show coverage and local change evidence', async ({p
   await row.getByRole('button', {name:'Details'}).click();
   await expect(page.getByText('Baseline attributes changed', {exact:false}).first()).toBeVisible();
   await expect(page.getByText('Coverage gaps (0)', {exact:true})).toBeVisible();
+});
+
+
+test('rootcheck evidence remains visible with trusted-environment guidance', async ({page}) => {
+  await page.goto('/#token=fixture-session');
+  const held = page.getByRole('region', {name:'Preserved evidence'});
+  await expect(held).toBeVisible();
+  await held.getByRole('button', {name:'Review evidence'}).click();
+  await expect(page.getByText('Rootcheck indicators require investigation from a trusted environment; they do not prove compromise.', {exact:true})).toBeVisible();
+  await expect(page.locator('img')).toHaveCount(0);
+  await expect(page.getByText('Rootcheck indicator: <img src=x onerror=alert(1)>', {exact:false}).first()).toBeVisible();
 });

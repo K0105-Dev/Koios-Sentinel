@@ -13,7 +13,7 @@ Source: the owner's Koios Sentinel implementation plan, dated 29 December 2026. 
 
 ## Validation (latest checks: 30 December 2026 local time)
 
-- Forty-one Python tests and three Chromium browser tests passed, including timeout findings, privacy, stop/retry and retention behavior.
+- Fifty Python tests and four Chromium browser tests passed, including timeout findings, privacy, stop/retry and retention behavior.
 - Actual ClamAV 1.4.7 scanned a benign text file and an empty file: completed, 2/2 files, no findings, signature age approximately 21 hours.
 - Real unreadable-file check passed: incomplete coverage, one scanned file and one skipped file. Missing-scanner check passed: failed, no files claimed scanned.
 - Editable package installation and CLI entry point are checked locally.
@@ -52,6 +52,14 @@ Source: the owner's Koios Sentinel implementation plan, dated 29 December 2026. 
 - Dashboard renders integrity coverage and local changes; browser fixture uses a real temporary baseline and changed file. A separate CLI acceptance run verified capture, explicit acceptance, an initial watcher observation and a subsequent detected file change. The instantiated service template validates with the checkout executable.
 - This does not replace the planned Wazuh real-time/rootkit integration or prove host trust. Live system baseline selection remains an owner setup step.
 
+## Implemented: Wazuh export ingestion and evidence holds
+
+- Bounded local Wazuh 4.x alerts.json imports with explicit coverage/error counts and strict schema checks.
+- Rootcheck and file-integrity findings, local original evidence, content deduplication by stable source alias and atomic report/queue/dedup writes.
+- Suspected rootkit reports automatically held beyond normal retention until explicit owner release; audited release reasons and held-evidence dashboard section.
+- Redaction tests exclude source/agent names, IPs, paths, descriptions, raw logs and hashes. Malformed and unsupported/new-format records are incomplete coverage, not a clean endpoint.
+- Unit/browser fixtures validate the importer and evidence display. A separate CLI acceptance run verified import, hold creation, duplicate suppression and explicit release. No Wazuh manager/agent has been installed or connected; live integration, 5.x format support and real-time forwarding remain outstanding.
+
 ## Owner completion notification
 
 The owner requested an audible alarm when the entire project is finished and verified. A local `koios-completion.path` unit is active, watching `~/.local/state/koios-sentinel/completion.ready`. Its helper sends a desktop notification and plays the system alarm, then records results in `completion-signal.json`. No readiness marker has been created and no alarm has been triggered. Create that marker only after the full completion audit passes; intermediate commits do not count as completion.
@@ -68,7 +76,7 @@ The owner requested an audible alarm when the entire project is finished and ver
 ## Remaining implementation
 
 1. Extend the policy/audit foundation with adapter-verified facts, atomic single-use execution grants and crash reconciliation. No privileged executor until fresh OS authentication and interruption handling are validated.
-2. Wazuh real-time/rootkit adapter, evidence preservation and test-manager integration. Local file-integrity baselines and polling are implemented; external integration remains outstanding.
+2. Wazuh live test-manager/agent integration, real-time forwarding and 5.x format support. Local integrity monitoring, 4.x export ingestion and evidence holds are implemented; live rootkit/file-change/offline-scanning acceptance remains outstanding.
 3. Add tray/interactive alerts. The Codex review adapter, durable retry queue and validated responses are implemented; live-provider integration and unattended operation remain to be verified. No reports have been uploaded.
 4. Read-only inventory, health and diagnostics; incident grouping across apps; monthly baseline comparison and missing-evidence reporting.
 5. Preview/recovery workflow, maintenance mode, durable interrupted-action handling, watchdog; named routine operations remain disabled until explicit owner enablement after the pilot.

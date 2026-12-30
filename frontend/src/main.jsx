@@ -41,8 +41,8 @@ function App() {
   async function refresh() {
     setLoading(true);
     try {
-      const [status, reports, reviews, audit] = await Promise.all(['status','reports','reviews','audit'].map(api));
-      setData({status, reports, reviews, audit}); setError('');
+      const [status, reports, reviews, audit, holds] = await Promise.all(['status','reports','reviews','audit','holds'].map(api));
+      setData({status, reports, reviews, audit, holds}); setError('');
     } catch (e) { setError(e.message); }
     finally { setLoading(false); }
   }
@@ -56,7 +56,7 @@ function App() {
   return <div className="layout">
     <aside><a className="brand" href="/">K<span>KOIOS<br/><small>SENTINEL</small></span></a>
       <div className="nav-label">YOUR DEVICE</div>
-      <nav aria-label="Main navigation">{[['scans','Scan history'],['reviews','Review queue'],['audit','Activity log']].map(([key,label]) =>
+      <nav aria-label="Main navigation">{[['scans','Report history'],['reviews','Review queue'],['audit','Activity log']].map(([key,label]) =>
         <button key={key} className={tab === key ? 'active' : ''} onClick={() => {setTab(key);setSelected(null);}}>{label}{key === 'reviews' && <span>{pending}</span>}</button>)}</nav>
       <div className="aside-note"><span className="dot"/> LOCAL OBSERVATION<p>Your files stay on this device. {data?.status.cloud_review_enabled ? 'Redacted reviews use your Codex login.' : 'Cloud review is disabled.'}</p></div>
     </aside>
@@ -66,12 +66,16 @@ function App() {
       {(data?.status.emergency_stop || data?.status.maintenance_mode) && <div className="notice">{data.status.emergency_stop ? 'Emergency stop is active.' : 'Maintenance mode is active.'} New scans are paused. Existing reports remain available.</div>}
       <section className="metrics" aria-label="Overview">
         <div><span>OPERATING MODE</span><strong>Observation</strong><small>No automated changes</small></div>
-        <div><span>URGENT REPORTS</span><strong className={urgent ? 'danger-text' : ''}>{urgent}</strong><small>Among the latest 100 scans</small></div>
+        <div><span>URGENT REPORTS</span><strong className={urgent ? 'danger-text' : ''}>{urgent}</strong><small>Among the latest 100 reports</small></div>
         <div><span>AWAITING REVIEW</span><strong>{pending}</strong><small>{data?.status.cloud_review_enabled ? 'Pending or waiting to retry' : 'Stored locally until configured'}</small></div>
       </section>
+      {data?.holds.length > 0 && <section className="panel" aria-label="Preserved evidence"><div className="panel-heading"><h2>Preserved evidence</h2><span>{data.holds.length} reports on hold</span></div>
+        <p className="panel-copy">Suspected rootkit indicators need review from a trusted environment. These reports stay local beyond normal retention until you release the hold. An indicator is not confirmation of compromise.</p>
+        {data.holds.map(hold => <div className="queue-row" key={hold.report.id}><div><strong>Rootcheck evidence</strong><p>{date(hold.report.started_at)} · {hold.report.finding_count} findings</p></div><Badge value="urgent"/><button onClick={() => inspect(hold.report.id)}>Review evidence</button></div>)}
+      </section>}
       {!data && !error && <Empty>Loading local reports…</Empty>}
-      {tab === 'scans' && data && <section className="panel"><div className="panel-heading"><h2>Scan history</h2><span>Latest {data.reports.length} reports</span></div>
-        {!data.reports.length ? <Empty>No scans yet. Run <code>koios-sentinel scan ~/Downloads</code> to create your first report.</Empty> :
+      {tab === 'scans' && data && <section className="panel"><div className="panel-heading"><h2>Report history</h2><span>Latest {data.reports.length} reports</span></div>
+        {!data.reports.length ? <Empty>No reports yet. Run <code>koios-sentinel scan ~/Downloads</code> to create your first report.</Empty> :
         <div className="table-wrap"><table><thead><tr><th>Started</th><th>Coverage</th><th>Items checked</th><th>Findings</th><th>Signatures</th><th/></tr></thead><tbody>{data.reports.map(r => <tr key={r.id}>
           <td>{date(r.started_at)}<small>{eventNames[r.event_type] || r.event_type}</small></td><td><Badge value={r.status}/></td><td>{r.coverage?.checked ?? r.files_scanned} / {r.coverage?.discovered ?? r.files_discovered}<small>{r.skipped_count} skipped paths</small></td><td><Badge value={r.severity}/><small>{r.finding_count} detections</small></td><td>{r.event_type !== 'scan' ? 'Not applicable' : r.signature_age_hours == null ? 'Age unknown' : r.signature_age_hours.toFixed(1) + 'h old'}{r.signature_stale && <small className="danger-text">Older than 48 hours</small>}</td><td><button onClick={() => inspect(r.id)}>Details <span aria-hidden="true">↗</span></button></td>
         </tr>)}</tbody></table></div>}
@@ -80,7 +84,7 @@ function App() {
         {!data.reviews.length ? <Empty>New scan reports will appear here.</Empty> : data.reviews.map(r => <div className="queue-row" key={r.report_id}><div><code>{r.report_id}</code>{r.result ? <ReviewResult result={r.result}/> : <p>{r.state === 'reviewing' ? 'Review in progress.' : r.last_error ? 'Review failed: ' + r.last_error.replaceAll('_', ' ') + '.' : data.status.cloud_review_enabled ? 'Waiting for the next review run.' : 'Waiting for owner-configured cloud review.'}</p>}{r.next_attempt_at && <p>Eligible to retry: {date(r.next_attempt_at)}</p>}{r.attempts > 0 && <small>{r.attempts} attempt{r.attempts === 1 ? '' : 's'}</small>}</div><Badge value={r.state}/><button onClick={() => inspect(r.report_id)}>View report</button></div>)}
       </section>}
       {tab === 'audit' && data && <section className="panel"><div className="panel-heading"><h2>Activity log</h2><span>Local proposals and decisions</span></div>{!data.audit.length ? <Empty>No actions or control changes recorded.</Empty> : data.audit.map(a => <div className="audit-row" key={a.sequence}><time>{date(a.time)}</time><strong>{a.event.replaceAll('_',' ')}</strong><details><summary>Evidence</summary><pre>{JSON.stringify(a.details, null, 2)}</pre></details></div>)}</section>}
-      {selected && <section className="panel detail" aria-label="Report details"><div className="panel-heading"><h2>Report details</h2><button onClick={() => setSelected(null)}>Close</button></div><Badge value={selected.status}/><p>{eventNames[selected.event_type] || selected.event_type}</p><p>Selected scope: {selected.scope.join(', ')}</p><h3>Findings ({selected.findings.length})</h3>{selected.findings.map((f,i) => <p key={i} className="danger-text"><code>{f.path}</code> — {f.signature || f.summary}</p>)}<h3>Coverage gaps ({selected.skipped.length})</h3>{selected.skipped.map((s,i) => <p key={i}><code>{s.path}</code> — {s.reason}</p>)}{selected.errors.length > 0 && <><h3>Scanner errors</h3>{selected.errors.map((e,i) => <p key={i}>{e}</p>)}</>}<details><summary>Full local report</summary><pre>{JSON.stringify(selected,null,2)}</pre></details></section>}
+      {selected && <section className="panel detail" aria-label="Report details"><div className="panel-heading"><h2>Report details</h2><button onClick={() => setSelected(null)}>Close</button></div><Badge value={selected.status}/><p>{eventNames[selected.event_type] || selected.event_type}</p><p>Selected scope: {selected.scope.join(', ')}</p>{selected.limitations?.map((text,i) => <p key={i} className="notice">{text}</p>)}<h3>Findings ({selected.findings.length})</h3>{selected.findings.map((f,i) => <p key={i} className="danger-text"><code>{f.path}</code> — {f.signature || f.summary}</p>)}<h3>Coverage gaps ({selected.skipped.length})</h3>{selected.skipped.map((s,i) => <p key={i}><code>{s.path}</code> — {s.reason}</p>)}{selected.errors.length > 0 && <><h3>Scanner errors</h3>{selected.errors.map((e,i) => <p key={i}>{e}</p>)}</>}<details><summary>Full local report</summary><pre>{JSON.stringify(selected,null,2)}</pre></details></section>}
       <footer><span className="dot"/> Built for local evidence. A completed scan is not a guarantee of safety.</footer>
     </main>
   </div>;

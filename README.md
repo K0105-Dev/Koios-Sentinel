@@ -185,3 +185,28 @@ systemctl --user enable --now koios-sentinel-integrity@BASELINE_ID.service
 ```
 
 Replace `BASELINE_ID` with an accepted UUID from `integrity list`. Stop/remove that watcher using `systemctl --user disable --now koios-sentinel-integrity@BASELINE_ID.service`. The template limits CPU and memory and provides no privileges beyond the desktop user's existing access.
+
+## Wazuh alerts and preserved rootcheck evidence
+
+Import a **local Wazuh 4.x manager `alerts.json` export** (one JSON alert per line):
+
+```sh
+koios-sentinel wazuh import /path/to/alerts.json --source my-test-manager
+koios-sentinel wazuh holds
+koios-sentinel report REPORT_ID
+koios-sentinel report REPORT_ID --redacted
+```
+
+Use the same source alias across log rotation to deduplicate identical alerts. The importer accepts the 4.x `rule`, `agent`, `syscheck` and `rootcheck` alert structure. It does not interpret Wazuh 5 ECS records as clean observations: unsupported records are coverage gaps. A manager connection, real-time transport, agent installation and live test-manager validation are still outstanding.
+
+Imports are bounded to 10,000 lines, 1 MiB per line and 16 MiB total. Input must be a regular file. Malformed, duplicate-key and unsupported JSON records are reported as incomplete coverage. Hitting a size limit stops processing with an error; the remainder is not claimed checked. Completion describes processing this alert export, **not** a clean endpoint or a completed antivirus scan. Valid unrelated alert types are counted as ignored.
+
+Rootcheck indicators are urgent review items, not proof of a rootkit. Their original JSON evidence is stored locally, and the containing report is held beyond normal 30-day pruning. The dashboard's **Preserved evidence** section shows held reports even when they fall outside recent history. Personal paths, host/agent labels, IPs, raw logs, descriptions and hashes are excluded from redacted summaries; only fixed event counts are added.
+
+Investigate suspected compromise from an independently trusted environment. Preserve the original export and review false-positive possibilities before deciding on remediation. Sentinel performs no cleanup, quarantine or reboot. After owner review, release a hold explicitly:
+
+```sh
+koios-sentinel wazuh release REPORT_ID --reason "Reviewed from a trusted environment; evidence archived separately"
+```
+
+Release restores normal retention and records the reason; it does not declare the device safe. An already-expired report can be removed by the next prune. Once a report is pruned, its deduplication entries also expire, so reimporting a historical source may create a fresh observation. Backups or separately archived exports have their own retention.

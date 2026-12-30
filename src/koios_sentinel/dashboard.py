@@ -88,6 +88,8 @@ class Handler(BaseHTTPRequestHandler):
             elif path.startswith('/api/reports/'):
                 report = store.get(path.removeprefix('/api/reports/'))
                 self.send_body(200 if report else 404, report or {'error': 'Report not found'})
+            elif path == '/api/holds':
+                self.send_body(200, store.held_reports())
             elif path == '/api/reviews':
                 self.send_body(200, self.server.reviews.items())
             elif path == '/api/audit':

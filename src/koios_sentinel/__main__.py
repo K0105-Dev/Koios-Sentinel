@@ -13,6 +13,7 @@ from .policy import Action, Policy
 from .review import ReviewError, ReviewQueue
 from .scanner import scan
 from .store import Store, redacted
+from .wazuh import Wazuh
 
 
 def positive(value):
@@ -86,6 +87,15 @@ def main(argv=None):
     watch = integrity_commands.add_parser('watch', help='poll an accepted baseline and record changed observations')
     watch.add_argument('id')
     watch.add_argument('--interval', type=positive, default=60)
+    wazuh = commands.add_parser('wazuh', help='import local Wazuh 4.x manager alert exports')
+    wazuh_commands = wazuh.add_subparsers(dest='wazuh_command', required=True)
+    ingest = wazuh_commands.add_parser('import', help='read a bounded alerts.json export')
+    ingest.add_argument('file', type=Path)
+    ingest.add_argument('--source', default='local-manager', help='stable local alias for deduplication')
+    wazuh_commands.add_parser('holds', help='list reports preserved for trusted-environment review')
+    release = wazuh_commands.add_parser('release', help='release a preservation hold after owner review')
+    release.add_argument('id')
+    release.add_argument('--reason', required=True)
     args = parser.parse_args(argv)
     if args.command == 'dashboard' and args.port > 65535:
         parser.error('port must be between 1 and 65535')
@@ -93,6 +103,20 @@ def main(argv=None):
     try:
         store = Store(args.state_dir)
         policy = Policy(store)
+        if args.command == 'wazuh':
+            adapter = Wazuh(store)
+            if args.wazuh_command == 'holds':
+                print(json.dumps(store.held_reports(), indent=2))
+            elif args.wazuh_command == 'release':
+                print(json.dumps(adapter.release(args.id, args.reason), indent=2))
+            elif args.wazuh_command == 'import':
+                if store.setting('emergency_stop', False):
+                    print('Emergency stop is active.', file=sys.stderr)
+                    return 3
+                result = adapter.ingest(args.file, args.source)
+                print(json.dumps(result, indent=2))
+                return 2 if result['status'] != 'completed' else 1 if result['findings'] else 0
+            return 0
         if args.command == 'integrity':
             integrity = Integrity(store)
             if args.integrity_command in ('capture', 'accept', 'check') and store.setting('emergency_stop', False):

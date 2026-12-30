@@ -1,0 +1,161 @@
+"""Bounded import of Wazuh 4.x manager alerts.json exports.
+
+An imported rootcheck alert is evidence for review, not confirmation of a rootkit.
+No manager installation, remote access, quarantine, or remediation is performed.
+"""
+from datetime import datetime
+import hashlib
+import json
+import os
+from pathlib import Path
+import stat
+
+from .events import new_report, finish_report
+from .policy import Policy
+
+MAX_LINE = 1024 * 1024
+MAX_INPUT = 16 * 1024 * 1024
+MAX_ALERTS = 10000
+
+
+def unique_object(pairs):
+    result = {}
+    for key, value in pairs:
+        if key in result:
+            raise ValueError('Duplicate JSON key')
+        result[key] = value
+    return result
+
+
+def reject_constant(_):
+    raise ValueError('Non-finite JSON number')
+
+
+def validate(alert):
+    if not isinstance(alert, dict):
+        raise ValueError('Expected a Wazuh alert object')
+    for key in ('id', 'timestamp'):
+        if not isinstance(alert.get(key), str) or not 1 <= len(alert[key]) <= 256:
+            raise ValueError('Missing or invalid Wazuh event identity/timestamp')
+    try:
+        stamp = datetime.fromisoformat(alert['timestamp'])
+        if stamp.tzinfo is None:
+            raise ValueError('Missing timezone')
+    except ValueError as exc:
+        raise ValueError('Invalid Wazuh timestamp') from exc
+    agent, rule = alert.get('agent'), alert.get('rule')
+    if not isinstance(agent, dict) or not isinstance(agent.get('id'), str):
+        raise ValueError('Missing Wazuh agent identity')
+    if not isinstance(rule, dict) or type(rule.get('level')) is not int or not 0 <= rule['level'] <= 16:
+        raise ValueError('Missing or invalid Wazuh 4.x rule severity')
+    groups = rule.get('groups')
+    if not isinstance(groups, list) or len(groups) > 100 or any(not isinstance(group, str) for group in groups):
+        raise ValueError('Invalid Wazuh rule groups')
+    if not isinstance(rule.get('description'), str) or len(rule['description']) > 8192:
+        raise ValueError('Invalid Wazuh rule description')
+    if 'rootcheck' in groups and rule['level'] > 0:
+        return 'rootkit_indicator'
+    if 'syscheck' in groups or any(group.startswith('syscheck_') for group in groups):
+        details = alert.get('syscheck')
+        if not isinstance(details, dict) or not isinstance(details.get('path'), str) or not details['path']:
+            raise ValueError('Missing file-integrity path')
+        return 'integrity_alert'
+    return None
+
+
+class Wazuh:
+    def __init__(self, store):
+        self.store = store
+        Policy(store)
+        with store.connect() as db:
+            db.execute('''CREATE TABLE IF NOT EXISTS wazuh_imported (
+                source TEXT NOT NULL, digest TEXT NOT NULL,
+                report_id TEXT NOT NULL REFERENCES reports(id) ON DELETE CASCADE,
+                PRIMARY KEY (source, digest))''')
+
+    def ingest(self, path, source='local-manager'):
+        if not isinstance(source, str) or not 1 <= len(source) <= 200:
+            raise ValueError('Use a nonempty source alias of at most 200 characters')
+        path = Path(path).expanduser().absolute()
+        report = new_report('wazuh', [str(path)], 'alerts')
+        report.update(source_alias=source, duplicate_count=0, ignored_count=0,
+                      rootkit_indicator_count=0, integrity_alert_count=0,
+                      limitations=['Coverage describes this imported alert export, not the state of an endpoint.',
+                                   'Rootcheck indicators require investigation from a trusted environment; they do not prove compromise.'])
+        candidates = []
+        consumed = 0
+        try:
+            fd = os.open(path, os.O_RDONLY | getattr(os, 'O_NOFOLLOW', 0) | getattr(os, 'O_NONBLOCK', 0))
+            with os.fdopen(fd, 'rb') as incoming:
+                if not stat.S_ISREG(os.fstat(incoming.fileno()).st_mode):
+                    raise ValueError('Alert input must be a regular file')
+                for number in range(1, MAX_ALERTS + 2):
+                    line = incoming.readline(min(MAX_LINE, MAX_INPUT - consumed) + 1)
+                    if not line:
+                        break
+                    consumed += len(line)
+                    if number > MAX_ALERTS or consumed > MAX_INPUT or len(line) > MAX_LINE:
+                        report['errors'].append('Import stopped at its bounded input limit; remaining input was not processed')
+                        break
+                    if not line.strip():
+                        continue
+                    report['coverage']['discovered'] += 1
+                    try:
+                        alert = json.loads(line, object_pairs_hook=unique_object, parse_constant=reject_constant)
+                        kind = validate(alert)
+                    except (ValueError, UnicodeError, RecursionError) as exc:
+                        # Do not embed malformed input or parser excerpts in error messages.
+                        report['skipped'].append({'path': str(path), 'line': number, 'reason': 'Invalid or unsupported Wazuh 4.x alert'})
+                        continue
+                    report['coverage']['checked'] += 1
+                    if kind is None:
+                        report['ignored_count'] += 1
+                        continue
+                    digest = hashlib.sha256(json.dumps(alert, sort_keys=True, separators=(',', ':')).encode()).hexdigest()
+                    candidates.append((digest, kind, alert))
+        except (OSError, ValueError) as exc:
+            report['errors'].append(str(exc))
+        with self.store.connect() as db:
+            db.execute('BEGIN IMMEDIATE')
+            seen = set()
+            imported = []
+            for digest, kind, alert in candidates:
+                if digest in seen or db.execute('SELECT 1 FROM wazuh_imported WHERE source = ? AND digest = ?', (source, digest)).fetchone():
+                    report['duplicate_count'] += 1
+                    continue
+                seen.add(digest)
+                imported.append(digest)
+                finding = {'kind': kind, 'summary': alert['rule']['description'],
+                           'source_event_id': alert['id'], 'observed_at': alert['timestamp'],
+                           'evidence': alert}
+                if kind == 'rootkit_indicator':
+                    report['rootkit_indicator_count'] += 1
+                    report['severity'] = 'urgent'
+                    finding['next_step'] = 'review_in_trusted_environment'
+                    finding['summary'] = 'Rootcheck indicator: ' + finding['summary']
+                else:
+                    report['integrity_alert_count'] += 1
+                    finding['path'] = alert['syscheck']['path']
+                    if alert['rule']['level'] >= 12:
+                        report['severity'] = 'urgent'
+                report['findings'].append(finding)
+            finish_report(report)
+            hold = 'suspected_rootkit_evidence' if report['rootkit_indicator_count'] else None
+            self.store.insert_report(db, report, hold_reason=hold)
+            for digest in imported:
+                db.execute('INSERT INTO wazuh_imported VALUES (?, ?, ?)', (source, digest, report['id']))
+            Policy._audit(db, 'wazuh_alerts_imported', details={'report_id': report['id'], 'new_findings': len(report['findings']),
+                          'duplicates': report['duplicate_count'], 'evidence_held': bool(hold)})
+        self.store.prune()
+        return report
+
+    def release(self, report_id, reason):
+        if not isinstance(reason, str) or not 1 <= len(reason.strip()) <= 2000:
+            raise ValueError('A review reason is required to release held evidence')
+        with self.store.connect() as db:
+            changed = db.execute('DELETE FROM report_holds WHERE report_id = ?', (report_id,))
+            if not changed.rowcount:
+                raise ValueError('No preservation hold exists for this report')
+            Policy._audit(db, 'evidence_hold_released', details={'report_id': report_id, 'owner_reason': reason})
+        return {'report_id': report_id, 'hold_released': True,
+                'retention': 'Normal 30-day retention applies; this does not mark the device safe.'}

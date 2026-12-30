@@ -5,6 +5,7 @@ from koios_sentinel.dashboard import DashboardServer
 from koios_sentinel.policy import Policy
 from koios_sentinel.review import ReviewQueue
 from koios_sentinel.integrity import Integrity
+from koios_sentinel.wazuh import Wazuh
 import json
 from koios_sentinel.store import Store
 
@@ -32,6 +33,11 @@ with tempfile.TemporaryDirectory(prefix='koios-ui-test-') as temp:
     integrity.accept(baseline['id'], baseline['fingerprint'])
     config.write_text('changed setting')
     integrity.check(baseline['id'])
+    alerts = Path(temp) / 'alerts.json'
+    alerts.write_text(json.dumps({'id': 'fixture-rootcheck', 'timestamp': '2026-12-30T00:00:00+00:00',
+        'agent': {'id': '001'}, 'rule': {'level': 7, 'description': '<img src=x onerror=alert(1)>', 'groups': ['rootcheck']},
+        'full_log': 'Fixture-only rootcheck evidence'}) + '\n')
+    Wazuh(store).ingest(alerts)
     Policy(store).control('maintenance_mode', True)
     with DashboardServer(store, port=18765, token='fixture-session') as server:
         server.serve_forever()
