@@ -51,3 +51,17 @@ func TestRetention(t *testing.T) {
 		t.Fatal(files, err)
 	}
 }
+
+// TestExportFixtures exercises the same encoder used by the Windows worker.
+func TestExportFixtures(t *testing.T) {
+	dir := os.Getenv("KOIOS_FIXTURE_DIR")
+	if dir == "" {
+		t.Skip("set by the cross-language acceptance test")
+	}
+	for _, code := range []int{0, 2, 5} {
+		event := Scan(context.Background(), "fixture", "private-client", 1, func(context.Context, string, ...string) (int, error) { return code, nil })
+		if err := Save(dir, event); err != nil {
+			t.Fatal(err)
+		}
+	}
+}

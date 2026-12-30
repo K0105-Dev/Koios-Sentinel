@@ -449,5 +449,10 @@ has not been verified.
 Local JSON reports under `%LOCALAPPDATA%\Koios Sentinel\state\reports` use
 the version 2 event envelope. Coverage counts command checks only. Exit 2
 requires investigation and does not establish a detection. The worker retries
-failed commands once. Windows dashboard, review queue, popup delivery and
-native Service Control Manager integration remain pending.
+failed commands once. The archive includes a portable local viewer. From the extracted directory
+run `python dashboard.py` with Python 3.14. Keep the console open while
+reviewing. It indexes local worker reports every 30 seconds, opens a private
+loopback session and displays alerts and pending reviews. The viewer needs
+the bundled koios_sentinel folder beside it. It does not upload reports or
+start cloud analysis. Windows popup delivery and native Service Control
+Manager integration remain pending.

@@ -267,3 +267,14 @@ The worker records local version 2 observations. No Windows host, live Defender
 scan, interactive task registration, upgrade, rollback or removal was tested.
 The scheduled worker is an initial Windows deployment path. Full Windows
 service integration, alerts and downstream review remain outstanding.
+
+## Windows report viewer compatibility
+
+The Windows ZIP now includes a portable Python dashboard and local Defender
+indexer. An isolated Linux acceptance run loaded only the ZIP's modules plus
+the standard library. The real Go encoder with simulated outcomes 0, 2 and 5
+produced three immutable reports, three pending reviews and one urgent alert.
+Reindexing produced no duplicates. The authenticated API reflected the worker
+stop file and kept the private fixture path out of summaries. Go tests, 118
+Python tests and 11 Chromium tests passed. Windows runtime, scheduling,
+native notifications and real Defender outcomes remain unverified.

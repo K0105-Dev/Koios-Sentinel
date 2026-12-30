@@ -16,4 +16,11 @@ with zipfile.ZipFile(archive, 'w', zipfile.ZIP_DEFLATED) as bundle:
     bundle.write(exe, exe.name)
     bundle.writestr(exe.name + '.sha256', hashlib.sha256(exe.read_bytes()).hexdigest())
     bundle.write(Path(__file__).with_name('install.ps1'), 'install.ps1')
+    bundle.write(Path(__file__).with_name('dashboard.py'), 'dashboard.py')
+    source = repo / 'src/koios_sentinel'
+    for name in ('__init__', 'alerts', 'dashboard', 'defender', 'policy', 'review', 'scanner', 'store'):
+        bundle.write(source / (name + '.py'), 'koios_sentinel/' + name + '.py')
+    for file in (source / 'web').rglob('*'):
+        if file.is_file():
+            bundle.write(file, file.relative_to(source.parent))
 print(archive)

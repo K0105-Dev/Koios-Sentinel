@@ -16,7 +16,7 @@ async function api(path, options={}) {
   if (!response.ok) throw new Error(data.error || 'Could not load local state');
   return data;
 }
-const eventNames = {incident: 'Application incident', health: 'Device health', inventory: 'Software inventory', watchdog: 'Worker watchdog', scan: 'Antivirus', integrity: 'File integrity', wazuh: 'Wazuh alerts', system_snapshot: 'System snapshot', monthly_review: 'Monthly review'};
+const eventNames = {defender: 'Microsoft Defender', incident: 'Application incident', health: 'Device health', inventory: 'Software inventory', watchdog: 'Worker watchdog', scan: 'Antivirus', integrity: 'File integrity', wazuh: 'Wazuh alerts', system_snapshot: 'System snapshot', monthly_review: 'Monthly review'};
 const date = value => new Date(value).toLocaleString();
 function Badge({value}) { return <span className={'badge ' + value}>{value}</span>; }
 function Empty({children}) { return <div className="empty">{children}</div>; }
@@ -90,7 +90,7 @@ function App() {
       {tab === 'scans' && data && <section className="panel"><div className="panel-heading"><h2>Report history</h2><span>Latest {data.reports.length} reports</span></div>
         {!data.reports.length ? <Empty>No reports yet. Run <code>koios-sentinel scan ~/Downloads</code> to create your first report.</Empty> :
         <div className="table-wrap"><table><thead><tr><th>Started</th><th>Coverage</th><th>Items checked</th><th>Findings</th><th>Signatures</th><th/></tr></thead><tbody>{data.reports.map(r => <tr key={r.id}>
-          <td>{date(r.started_at)}<small>{eventNames[r.event_type] || r.event_type}</small></td><td><Badge value={r.status}/></td><td>{r.coverage?.checked ?? r.files_scanned} / {r.coverage?.discovered ?? r.files_discovered}<small>{r.skipped_count} coverage gaps</small></td><td><Badge value={r.severity}/><small>{r.finding_count} findings</small></td><td>{r.event_type !== 'scan' ? 'Not applicable' : r.signature_age_hours == null ? 'Age unknown' : r.signature_age_hours.toFixed(1) + 'h old'}{r.signature_stale && <small className="danger-text">Older than 48 hours</small>}</td><td><button onClick={() => inspect(r.id)}>Details <span aria-hidden="true">↗</span></button></td>
+          <td>{date(r.started_at)}<small>{eventNames[r.event_type] || r.event_type}</small></td><td><Badge value={r.status}/></td><td>{r.coverage?.checked ?? r.files_scanned} / {r.coverage?.discovered ?? r.files_discovered}<small>{r.skipped_count} coverage gaps</small></td><td><Badge value={r.severity}/><small>{r.finding_count} findings</small></td><td>{r.event_type === 'defender' ? 'Age unknown' : r.event_type !== 'scan' ? 'Not applicable' : r.signature_age_hours == null ? 'Age unknown' : r.signature_age_hours.toFixed(1) + 'h old'}{r.signature_stale && <small className="danger-text">Older than 48 hours</small>}</td><td><button onClick={() => inspect(r.id)}>Details <span aria-hidden="true">↗</span></button></td>
         </tr>)}</tbody></table></div>}
       </section>}
       {tab === 'reviews' && data && <section className="panel"><div className="panel-heading"><h2>Review queue</h2><span>{data.status.cloud_review_enabled ? 'Codex subscription reviews enabled' : 'Cloud connection disabled'}</span></div><p className="panel-copy">Reports are queued locally. A pending review does not delay local findings or authorize any action.</p>
