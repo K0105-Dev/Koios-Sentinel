@@ -1,0 +1,52 @@
+"""Exercise the built installer in a separate home without touching systemd."""
+import json
+from pathlib import Path
+import platform
+import subprocess
+import sys
+import tarfile
+import tempfile
+
+repo = Path(__file__).resolve().parents[1]
+archive = repo / 'dist' / ('koios-linux-' + platform.machine() + '.tar.gz')
+with tempfile.TemporaryDirectory() as tmp:
+    root = Path(tmp)
+    with tarfile.open(archive) as bundle:
+        bundle.extractall(root, filter='data')
+    home = root / 'isolated home'
+    installer = root / 'koios-linux/install.py'
+    def run(operation, expected=True):
+        result = subprocess.run([sys.executable, installer, operation, '--offline-home', home],
+                                capture_output=True, text=True, timeout=90)
+        if (result.returncode == 0) != expected:
+            raise RuntimeError(result.stderr)
+        return result.stderr
+    worker = home / '.local/bin/koios-sentinel'
+    state = home / '.local/state/koios-sentinel'
+    base = home / '.local/share/koios-sentinel/managed'
+    current = base / 'current'
+    unit = home / '.config/systemd/user/koios-sentinel.timer'
+    run('install')
+    original = current.resolve(strict=True)
+    assert unit.is_file() and worker.is_file()
+    assert (current / 'koios-service').is_file()
+    subprocess.run([worker, '--state-dir', state, 'stop'], check=True)
+    run('install')
+    updated = current.resolve(strict=True)
+    assert updated != original and (base / 'previous').resolve() == original
+    run('rollback')
+    assert current.resolve(strict=True) == original
+    status = json.loads(subprocess.check_output([worker, '--state-dir', state, 'status']))
+    assert status['emergency_stop'] and not status['cloud_review_enabled']
+    unit.unlink()
+    unit.write_text('unrelated content')
+    assert 'Existing file' in run('remove', False)
+    assert unit.read_text() == 'unrelated content'
+    unit.unlink()
+    run('remove')
+    assert not worker.is_symlink() and not original.exists() and not updated.exists()
+    assert (state / 'sentinel.sqlite3').is_file()
+    (installer.parent / 'koios-service').write_bytes(b'corrupt')
+    assert 'checksum mismatch' in run('install', False)
+    assert not current.exists()
+    print('Offline bundle lifecycle, preserved state, foreign file protection and corruption checks passed')

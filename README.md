@@ -399,3 +399,27 @@ service. The supervisor starts only the fixed desktop worker and discards its
 private stdout. Removing this drop-in, reloading and restarting returns to
 direct worker startup. Reopen the dashboard from the tray after a restart
 to obtain a fresh session.
+
+### Linux user bundle
+
+Build the dashboard first. With Go on PATH and Python 3.14 plus pip, run
+`python3 packaging/linux/build.py`. The architecture-specific archive under
+`dist/` includes the Linux Go supervisor, Python wheel, user units and installer.
+Run `python3 tests/linux_bundle_acceptance.py` to exercise the archive in a
+temporary home without contacting the live user manager.
+
+On a fresh Linux desktop with Python 3.14, venv, systemd user services,
+ClamAV with definitions and GTK 3 PyGObject, extract the trusted archive
+and run `python3 install.py install` in the extracted directory as the
+desktop user. Installation uses the bundled wheel offline. The checksums
+detect corruption but do not authenticate the distribution source.
+
+The installer starts the desktop and daily scan, inventory, incident, health
+and watchdog timers. It links the XFCE login entry. Weekly scans, monthly
+baselines and cloud review require separate configuration. Existing unmanaged
+unit files, including the original developer pilot, block conflicting installs.
+For managed upgrades run the newer installer with `install`. Use
+`python3 install.py rollback` to select the previous application release or
+`python3 install.py remove` to remove managed releases and links. Reports,
+settings, audit records and unrelated files remain. Rollback switches the
+application binaries only. It does not revert database migrations or host updates.

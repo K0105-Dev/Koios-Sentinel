@@ -242,3 +242,17 @@ restarts, the tray reported embedding and unauthenticated status returned 401.
 The independent daily and watchdog timers stayed active. The Linux worker
 continues to provide dashboard, policy and notification logic. Windows service
 integration, installers and second-device acceptance remain outstanding.
+
+## Linux bundle acceptance
+
+Built the x86_64 archive and verified the bundled dashboard files matched the
+checkout byte for byte. An isolated home with a space in its path passed offline
+installation, a second installation of the same build, release rollback and
+removal. The installed CLI recorded a stop which persisted across the switch.
+The test also verified refusal to remove an unrelated replacement file,
+retention of the state database and rejection of a corrupted payload.
+
+The existing live pilot uses unmanaged unit files and was left in place.
+This offline test skips user manager activation. Fresh desktop activation,
+rollback between distinct releases, service migration, and second-device
+acceptance remain open.
