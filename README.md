@@ -252,3 +252,42 @@ Tests include an optional native-client check on a separate DBus session, requir
 ```
 
 This exercises the installed `notify-send` client and simulated button/close signals without showing a notification on the real desktop. It does not sound the owner's final-completion alarm.
+
+### Monthly configuration evidence (Linux)
+
+`koios-sentinel system collect` saves a read-only snapshot and queues its redacted
+summary. It reads existing APT metadata, the visible nftables ruleset, root-device
+ancestry, UID-zero/conventional administrator groups, enabled systemd units and
+XDG autostart file hashes. It does not refresh repositories, elevate privileges
+or change configuration. A missing backend or denied read is missing evidence.
+These checks have explicit scope limits and cannot establish complete device
+security, all installed software, or every route to administrator access.
+
+Capture a proposed comparison baseline with `koios-sentinel system capture`.
+Inspect the returned observations and fingerprint (`system show BASELINE_ID`
+can display them again), then explicitly accept within 15 minutes:
+
+```sh
+koios-sentinel system accept BASELINE_ID DISPLAYED_FINGERPRINT --accept-missing-evidence
+koios-sentinel system check BASELINE_ID
+```
+
+The acknowledgement accepts the documented gaps for comparison only; it does
+not authorize changes. Acceptance recollects evidence and rejects a changed
+configuration. A check compares known evidence with that immutable baseline;
+unavailable subchecks do not imply removal or repair. Newly available evidence
+is labeled separately. Current collector scopes remain partial even when every
+command succeeds. Exit code 2 means incomplete/failed evidence.
+
+The dashboard displays check statuses, limitations and drift. Raw package names,
+account names, rules and hashes stay in the private local report; exported review
+summaries contain only fixed check names, statuses and change flags. Cloud review
+still requires the existing explicit opt-in. A validated monthly AI review uses
+the persistent monthly-review alert hook.
+
+Optional `systemd/koios-sentinel-monthly@.{service,timer}` templates run an accepted
+baseline monthly with persistent catch-up. Install them only after the normal
+application installation and baseline review; instantiate the timer with the
+baseline UUID. They are not enabled by this implementation. Baseline comparison
+honors emergency stop. Reports retain the normal 30-day retention; accepted
+baselines persist until a future explicit baseline-management operation.

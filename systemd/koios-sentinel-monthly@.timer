@@ -1,0 +1,10 @@
+[Unit]
+Description=Monthly Koios Sentinel configuration comparison for baseline %i
+
+[Timer]
+OnCalendar=monthly
+Persistent=true
+RandomizedDelaySec=30min
+
+[Install]
+WantedBy=timers.target

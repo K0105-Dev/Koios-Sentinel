@@ -13,7 +13,7 @@ Source: the owner's Koios Sentinel implementation plan, dated 29 December 2026. 
 
 ## Validation (latest checks: 30 December 2026 local time)
 
-- Sixty-three Python tests and six Chromium browser tests passed, including timeout findings, privacy, stop/retry and retention behavior.
+- Seventy-three Python tests and seven Chromium browser tests passed, including timeout findings, privacy, stop/retry and retention behavior.
 - Actual ClamAV 1.4.7 scanned a benign text file and an empty file: completed, 2/2 files, no findings, signature age approximately 21 hours.
 - Real unreadable-file check passed: incomplete coverage, one scanned file and one skipped file. Missing-scanner check passed: failed, no files claimed scanned.
 - Editable package installation and CLI entry point are checked locally.
@@ -62,12 +62,20 @@ Source: the owner's Koios Sentinel implementation plan, dated 29 December 2026. 
 
 ## Implemented: persistent interactive alerts
 
-- Transactional alert enqueue for urgent findings and a failed retry; monthly-review completion hook (monthly collector pending).
+- Transactional alert enqueue for urgent findings and a failed retry; monthly-review completion hook.
 - Leases, snooze/dismiss state, failed-delivery backoff, stale-callback protection and preservation across restarts.
 - Desktop session owns dashboard and popup dispatcher; buttons open local details, snooze or dismiss. Alerts continue during maintenance/emergency stop and cannot authorize actions or remove evidence holds.
 - Authenticated, bounded dashboard acknowledgement API with Host/Origin checks and bearer token; browser tests verify snooze persistence, dismissal and popup report links.
 - Native notify-send acceptance passed on an isolated DBus for all three actions and passive close. The real desktop advertises action support. No popup or alarm was sent to the real desktop during these tests.
 - Desktop CLI acceptance verified authenticated startup with an empty queue and clean shutdown; the graphical-session service template validates with the checkout executable. Tray controls and complete live desktop-session rollout validation remain outstanding.
+
+## Implemented: monthly configuration comparison
+
+- Unprivileged Linux snapshots of cached APT updates, visible nftables rules, root encryption mapping, conventional administrator membership and systemd/XDG startup evidence.
+- Explicit partial/unavailable scope, stable firewall counters, bounded command/file reads, immutable baseline previews with freshness and recollection checks, explicit missing-evidence acknowledgement.
+- Monthly comparisons distinguish drift, newly available evidence and unavailable subchecks. Private evidence stays local; redacted review summaries expose fixed category statuses and change flags only.
+- Dashboard coverage and drift display; optional monthly persistent timer templates, not enabled. Accepted baselines survive report retention; unaccepted drafts expire and are pruned.
+- Ten additional Python tests and one browser test passed. A real read-only host snapshot produced incomplete coverage: four partial checks and unavailable firewall evidence. No host baseline was accepted and no report was uploaded. Monthly timer templates validate with the checkout executable; actual monthly activation/catch-up remains a rollout check.
 
 ## Owner completion notification
 
@@ -87,7 +95,7 @@ The owner requested an audible alarm when the entire project is finished and ver
 1. Extend the policy/audit foundation with adapter-verified facts, atomic single-use execution grants and crash reconciliation. No privileged executor until fresh OS authentication and interruption handling are validated.
 2. Wazuh live test-manager/agent integration, real-time forwarding and 5.x format support. Local integrity monitoring, 4.x export ingestion and evidence holds are implemented; live rootkit/file-change/offline-scanning acceptance remains outstanding.
 3. Add tray controls and validate live desktop session/notifications. Persistent interactive alert delivery and dashboard controls are implemented. The Codex review adapter, durable retry queue and validated responses are implemented; live-provider integration and unattended operation remain to be verified. No reports have been uploaded.
-4. Read-only inventory, health and diagnostics; incident grouping across apps; monthly baseline comparison and missing-evidence reporting.
+4. Complete software inventory, health and diagnostics; incident grouping across apps. Scoped monthly baseline comparison and missing-evidence reporting are implemented; broader backend coverage and live scheduled rollout remain outstanding.
 5. Preview/recovery workflow, maintenance mode, durable interrupted-action handling, watchdog; named routine operations remain disabled until explicit owner enablement after the pilot.
 6. Update adapters and approval-aware application, fresh polkit authentication, rollback tests on a disposable system.
 7. Go service, Windows Defender adapter/installers, second-device installation/offline/removal/rollback tests, optional minimal central status view.

@@ -1,0 +1,22 @@
+[Unit]
+Description=Koios Sentinel monthly configuration review for baseline %i
+
+[Service]
+Type=oneshot
+Environment=XDG_STATE_HOME=%h/.local/state
+Environment=TMPDIR=%t/koios-monthly-%i
+RuntimeDirectory=koios-monthly-%i
+RuntimeDirectoryMode=0700
+ExecStart=%h/.local/share/koios-sentinel/venv/bin/koios-sentinel system check %i
+UMask=0077
+NoNewPrivileges=yes
+ProtectSystem=strict
+ReadWritePaths=%h/.local/state/koios-sentinel %t/koios-monthly-%i
+Nice=15
+IOSchedulingClass=idle
+MemoryMax=512M
+CPUQuota=20%
+TimeoutStartSec=3min
+SuccessExitStatus=1 2 3
+StandardOutput=null
+StandardError=journal

@@ -6,6 +6,8 @@ from koios_sentinel.policy import Policy
 from koios_sentinel.review import ReviewQueue
 from koios_sentinel.integrity import Integrity
 from koios_sentinel.wazuh import Wazuh
+from koios_sentinel.system_snapshot import SystemReview, CHECKS, observed
+from koios_sentinel.events import new_report, finish_report
 import json
 from koios_sentinel.store import Store
 
@@ -38,6 +40,21 @@ with tempfile.TemporaryDirectory(prefix='koios-ui-test-') as temp:
         'agent': {'id': '001'}, 'rule': {'level': 7, 'description': '<img src=x onerror=alert(1)>', 'groups': ['rootcheck']},
         'full_log': 'Fixture-only rootcheck evidence'}) + '\n')
     Wazuh(store).ingest(alerts)
+    class FixtureCollector:
+        changed = False
+        def collect(self):
+            report = new_report('system_snapshot', CHECKS, 'checks')
+            report['coverage'].update(discovered=5, checked=5)
+            report['observations'] = {name: observed({'fixture': self.changed if name == 'startup' else False},
+                limitations=['Fixture evidence only'], missing=['Fixture scope is limited']) for name in CHECKS}
+            report['skipped'] = [{'path': name, 'reason': 'Fixture scope is limited'} for name in CHECKS]
+            return finish_report(report)
+    collector = FixtureCollector()
+    monthly = SystemReview(store, collector)
+    baseline = monthly.capture()
+    monthly.accept(baseline['id'], baseline['fingerprint'], accept_missing=True)
+    collector.changed = True
+    monthly.check(baseline['id'])
     Policy(store).control('maintenance_mode', True)
     with DashboardServer(store, port=18765, token='fixture-session') as server:
         server.serve_forever()

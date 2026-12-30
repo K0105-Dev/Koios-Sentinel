@@ -96,6 +96,8 @@ class Store:
             count = db.execute('DELETE FROM reports WHERE started_at < ? AND id NOT IN (SELECT report_id FROM report_holds)', (cutoff,)).rowcount
             if db.execute("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'integrity_baselines'").fetchone():
                 db.execute('DELETE FROM integrity_baselines WHERE accepted_at IS NULL AND created_at < ?', (cutoff,))
+            if db.execute("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'system_baselines'").fetchone():
+                db.execute('DELETE FROM system_baselines WHERE accepted_at IS NULL AND created_at < ?', (cutoff,))
         return count
 
 
@@ -114,6 +116,10 @@ def redacted(report):
         if coverage['unit'] not in ('files', 'alerts', 'checks'):
             raise ValueError('Unsupported coverage unit')
         result['coverage'] = {key: coverage[key] for key in ('unit', 'discovered', 'checked')}
+        if report['event_type'] in ('system_snapshot', 'monthly_review') and 'observations' in report:
+            result['checks_summary'] = {name: {'status': report['observations'][name]['status'],
+                                              'changed': name in report.get('changed_checks', [])}
+                for name in ('updates', 'firewall', 'encryption', 'administrators', 'startup')}
         if report['event_type'] == 'wazuh':
             result.update({key: report[key] for key in ('duplicate_count', 'ignored_count', 'rootkit_indicator_count', 'integrity_alert_count')})
         if report['event_type'] == 'integrity':

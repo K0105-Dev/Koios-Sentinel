@@ -15,6 +15,7 @@ from .review import ReviewError, ReviewQueue
 from .scanner import scan
 from .store import Store, redacted
 from .wazuh import Wazuh
+from .system_snapshot import SystemReview
 
 
 def positive(value):
@@ -108,6 +109,17 @@ def main(argv=None):
         choice.add_argument('id')
         if name == 'snooze':
             choice.add_argument('--minutes', type=positive, default=15)
+    system = commands.add_parser('system', help='collect read-only configuration evidence and monthly comparisons')
+    system_commands = system.add_subparsers(dest='system_command', required=True)
+    for name in ('collect', 'capture', 'list'):
+        system_commands.add_parser(name)
+    for name in ('show', 'check'):
+        sub = system_commands.add_parser(name)
+        sub.add_argument('id')
+    acceptance = system_commands.add_parser('accept')
+    acceptance.add_argument('id')
+    acceptance.add_argument('fingerprint')
+    acceptance.add_argument('--accept-missing-evidence', action='store_true')
     args = parser.parse_args(argv)
     if args.command in ('dashboard', 'desktop') and args.port > 65535:
         parser.error('port must be between 1 and 65535')
@@ -115,6 +127,27 @@ def main(argv=None):
     try:
         store = Store(args.state_dir)
         policy = Policy(store)
+        if args.command == 'system':
+            collector = SystemReview(store)
+            if args.system_command in ('collect', 'capture', 'accept', 'check') and store.setting('emergency_stop', False):
+                print('Emergency stop is active.', file=sys.stderr)
+                return 3
+            if args.system_command == 'collect':
+                result = collector.collect()
+            elif args.system_command == 'capture':
+                result = collector.capture()
+            elif args.system_command == 'accept':
+                result = collector.accept(args.id, args.fingerprint, args.accept_missing_evidence)
+            elif args.system_command == 'show':
+                result = collector.get(args.id)
+            elif args.system_command == 'list':
+                result = collector.list()
+            else:
+                result = collector.check(args.id)
+            print(json.dumps(result, indent=2))
+            if args.system_command in ('collect', 'check'):
+                return 2 if result['status'] != 'completed' else 1 if result['findings'] else 0
+            return 0
         if args.command == 'desktop':
             from .desktop import run_desktop
             run_desktop(store, args.port)
