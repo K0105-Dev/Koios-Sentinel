@@ -1,0 +1,18 @@
+[Unit]
+Description=Koios Sentinel read-only device health sample
+
+[Service]
+Type=oneshot
+Environment=XDG_STATE_HOME=%h/.local/state
+ExecStart=%h/.local/share/koios-sentinel/venv/bin/koios-sentinel health
+UMask=0077
+NoNewPrivileges=yes
+ProtectSystem=strict
+PrivateTmp=yes
+ReadWritePaths=%h/.local/state/koios-sentinel
+Nice=15
+CPUQuota=25%
+MemoryMax=512M
+TimeoutStartSec=90s
+SuccessExitStatus=1 3
+StandardOutput=null

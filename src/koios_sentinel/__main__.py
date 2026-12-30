@@ -48,6 +48,7 @@ def main(argv=None):
     report = commands.add_parser('report', help='show a stored report')
     report.add_argument('id')
     report.add_argument('--redacted', action='store_true')
+    commands.add_parser('health', help='sample device sensors and application resources')
     commands.add_parser('inventory', help='record installed packages and cached update offers')
     commands.add_parser('watchdog', help='check scheduled workers for failures and inactivity')
     commands.add_parser('pilot', help='show seven local days of daily scan evidence')
@@ -140,8 +141,11 @@ def main(argv=None):
     try:
         store = Store(args.state_dir)
         policy = Policy(store)
-        if args.command == 'inventory':
-            from .inventory import collect
+        if args.command in ('inventory', 'health'):
+            if args.command == 'health':
+                from .health import collect
+            else:
+                from .inventory import collect
             try:
                 result = collect(store)
             except InterruptedError:
