@@ -456,3 +456,21 @@ loopback session and displays alerts and pending reviews. The viewer needs
 the bundled koios_sentinel folder beside it. It does not upload reports or
 start cloud analysis. Windows popup delivery and native Service Control
 Manager integration remain pending.
+
+### Continuous Wazuh 4.x alerts
+
+Run `koios-sentinel wazuh watch /path/to/alerts.json --source test-manager`
+for an existing readable local manager feed. The optional
+`koios-sentinel-wazuh.service` uses the default manager path and the current
+user's permissions. It is disabled by default. Each watched path needs a
+stable, unique source alias. The default polling interval is five seconds.
+
+The first poll starts at byte zero. Subsequent polls resume at the last
+committed offset. A partial final line waits for a newline. Oversized records
+are skipped through their next delimiter. Rotation or a changed checkpoint
+restarts reading at zero and records a coverage gap. Records written to an old
+file between polls may be missing. Reconcile archived exports using
+`wazuh import` with the same alias. Duplicate detection lasts as long as the
+associated report is retained. A missing source generates one failed report
+per observed outage. Emergency stop suspends reads. The watcher keeps running
+during maintenance so urgent evidence can still be preserved.

@@ -127,5 +127,79 @@ class WazuhTests(unittest.TestCase):
         self.assertEqual(self.adapter.ingest(self.source)['rootkit_indicator_count'], 1)
 
 
+    def poll(self):
+        return Wazuh(self.store).ingest(self.source, incremental=True)
+
+    def test_watcher_waits_for_newline_and_restarts_from_committed_position(self):
+        data = json.dumps(alert())
+        self.source.write_text(data[:12])
+        self.assertIsNone(self.poll())
+        self.source.write_text(data + '\n')
+        first = self.poll()
+        self.assertEqual(first['rootkit_indicator_count'], 1)
+        self.assertIsNone(self.poll())
+        with self.source.open('a') as stream:
+            stream.write(json.dumps(alert('syscheck')) + '\n')
+        second = self.poll()
+        self.assertEqual(second['start_offset'], first['end_offset'])
+        self.assertEqual(second['integrity_alert_count'], 1)
+        self.assertEqual(second['duplicate_count'], 0)
+        self.assertEqual(len(self.store.reports()), 2)
+
+    def test_rotation_and_copy_truncate_surface_gaps(self):
+        self.write(alert())
+        self.poll()
+        self.source.rename(self.root / 'alerts.old')
+        self.write(alert(), alert('syscheck'))
+        rotated = self.poll()
+        self.assertEqual(rotated['status'], 'incomplete')
+        self.assertEqual(rotated['duplicate_count'], 1)
+        self.assertEqual(rotated['integrity_alert_count'], 1)
+        self.write(dict(alert(), id='new', full_log='z' * 2000))
+        rewritten = self.poll()
+        self.assertEqual(rewritten['start_offset'], 0)
+        self.assertEqual(rewritten['rootkit_indicator_count'], 1)
+        self.assertEqual(len(self.store.held_reports()), 2)
+
+    def test_watch_transaction_and_stop(self):
+        self.write(alert())
+        self.store.set_setting('emergency_stop', True)
+        self.assertIsNone(self.poll())
+        self.store.set_setting('emergency_stop', False)
+        with patch.object(self.store, 'insert_report', side_effect=sqlite3.OperationalError('disk full')):
+            with self.assertRaises(sqlite3.OperationalError):
+                self.poll()
+        self.assertEqual(self.poll()['rootkit_indicator_count'], 1)
+        self.assertIsNone(self.poll())
+
+    def test_oversized_record_cannot_inject_a_tail(self):
+        self.source.write_bytes(b'x' * 513)
+        with patch('koios_sentinel.wazuh.MAX_LINE', 512):
+            self.assertEqual(len(self.poll()['skipped']), 1)
+            with self.source.open('a') as stream:
+                stream.write(json.dumps(alert()) + '\n' + json.dumps(alert('syscheck')) + '\n')
+            report = self.poll()
+            self.assertEqual(report['rootkit_indicator_count'], 0)
+            self.assertEqual(report['integrity_alert_count'], 1)
+            self.assertIsNone(self.poll())
+
+    def test_unavailable_source_reports_once_per_outage(self):
+        self.assertEqual(self.poll()['status'], 'failed')
+        self.assertIsNone(self.poll())
+        self.source.touch()
+        self.assertIsNone(self.poll())
+        self.source.unlink()
+        self.assertEqual(self.poll()['status'], 'failed')
+
+    def test_bounded_batches_and_distinct_paths(self):
+        self.write(alert(), alert('syscheck'))
+        with patch('koios_sentinel.wazuh.MAX_ALERTS', 1):
+            self.assertEqual(self.poll()['rootkit_indicator_count'], 1)
+            self.assertEqual(self.poll()['integrity_alert_count'], 1)
+            self.assertIsNone(self.poll())
+        with self.assertRaisesRegex(ValueError, 'distinct alias'):
+            self.adapter.ingest(self.root / 'other', incremental=True)
+
+
 if __name__ == '__main__':
     unittest.main()

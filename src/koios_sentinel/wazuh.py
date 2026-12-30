@@ -9,6 +9,7 @@ import json
 import os
 from pathlib import Path
 import stat
+import time
 
 from .events import new_report, finish_report
 from .policy import Policy
@@ -63,6 +64,28 @@ def validate(alert):
     return None
 
 
+def anchor(stream, offset):
+    # Check the last committed bytes to detect copy-truncate followed by rapid regrowth.
+    size = min(256, offset)
+    data = os.pread(stream.fileno(), size, offset - size)
+    if len(data) != size:
+        raise ValueError('Source shortened during read')
+    return hashlib.sha256(data).hexdigest()
+
+
+def read_position(stream, path, prior, report):
+    info = os.fstat(stream.fileno())
+    identity = [info.st_dev, info.st_ino]
+    offset = prior.get('offset', 0)
+    discard = prior.get('discarding', False)
+    if 'identity' in prior and (prior['identity'] != identity or info.st_size < offset
+                                 or prior['anchor'] != anchor(stream, offset)):
+        report['skipped'].append({'path': str(path), 'reason': 'Source rotated or rewritten. Unread prior records may be missing.'})
+        offset, discard = 0, False
+    stream.seek(offset)
+    return dict(path=str(path), identity=identity, offset=offset, discarding=discard)
+
+
 class Wazuh:
     def __init__(self, store):
         self.store = store
@@ -73,7 +96,20 @@ class Wazuh:
                 report_id TEXT NOT NULL REFERENCES reports(id) ON DELETE CASCADE,
                 PRIMARY KEY (source, digest))''')
 
-    def ingest(self, path, source='local-manager'):
+            db.execute("""CREATE TABLE IF NOT EXISTS wazuh_positions (
+                source TEXT PRIMARY KEY, position TEXT NOT NULL)""")
+
+    def watch(self, path, source='local-manager', interval=5):
+        if interval < 1:
+            raise ValueError('Polling interval must be positive')
+        while True:
+            if not self.store.setting('emergency_stop', False):
+                report = self.ingest(path, source, incremental=True)
+                if report is not None:
+                    yield report
+            time.sleep(interval)
+
+    def ingest(self, path, source='local-manager', *, incremental=False):
         if not isinstance(source, str) or not 1 <= len(source) <= 200:
             raise ValueError('Use a nonempty source alias of at most 200 characters')
         path = Path(path).expanduser().absolute()
@@ -84,15 +120,45 @@ class Wazuh:
                                    'Rootcheck indicators require investigation from a trusted environment; they do not prove compromise.'])
         candidates = []
         consumed = 0
+        previous = None
+        position = {}
+        if incremental:
+            if self.store.setting('emergency_stop', False):
+                return None
+            with self.store.connect() as db:
+                previous = db.execute('SELECT position FROM wazuh_positions WHERE source=?', (source,)).fetchone()
+            position = json.loads(previous[0]) if previous else {}
+            if position.get('path', str(path)) != str(path):
+                raise ValueError('Use a distinct alias for each watched path')
         try:
             fd = os.open(path, os.O_RDONLY | getattr(os, 'O_NOFOLLOW', 0) | getattr(os, 'O_NONBLOCK', 0))
             with os.fdopen(fd, 'rb') as incoming:
                 if not stat.S_ISREG(os.fstat(incoming.fileno()).st_mode):
                     raise ValueError('Alert input must be a regular file')
+                if incremental:
+                    position = read_position(incoming, path, position, report)
+                    report['start_offset'] = position['offset']
                 for number in range(1, MAX_ALERTS + 2):
+                    if incremental and (number > MAX_ALERTS or consumed >= MAX_INPUT):
+                        break
                     line = incoming.readline(min(MAX_LINE, MAX_INPUT - consumed) + 1)
                     if not line:
                         break
+                    if incremental:
+                        if consumed + len(line) > MAX_INPUT:
+                            incoming.seek(-len(line), 1)
+                            break
+                        complete = line.endswith(b'\n')
+                        if position['discarding'] or len(line) > MAX_LINE:
+                            if not position['discarding']:
+                                report['coverage']['discovered'] += 1
+                                report['skipped'].append({'path': str(path), 'reason': 'Oversized alert skipped'})
+                            position['discarding'] = not complete
+                            consumed += len(line)
+                            continue
+                        if not complete:
+                            incoming.seek(-len(line), 1)
+                            break
                     consumed += len(line)
                     if number > MAX_ALERTS or consumed > MAX_INPUT or len(line) > MAX_LINE:
                         report['errors'].append('Import stopped at its bounded input limit; remaining input was not processed')
@@ -113,10 +179,28 @@ class Wazuh:
                         continue
                     digest = hashlib.sha256(json.dumps(alert, sort_keys=True, separators=(',', ':')).encode()).hexdigest()
                     candidates.append((digest, kind, alert))
+                if incremental:
+                    position['offset'] = incoming.tell()
+                    position['anchor'] = anchor(incoming, position['offset'])
+                    report['end_offset'] = position['offset']
         except (OSError, ValueError) as exc:
+            if incremental:
+                position = json.loads(previous[0]) if previous else {'path': str(path)}
+                if position.get('unavailable'):
+                    return None
+                position['unavailable'] = True
             report['errors'].append(str(exc))
         with self.store.connect() as db:
             db.execute('BEGIN IMMEDIATE')
+            if incremental:
+                current = db.execute('SELECT position FROM wazuh_positions WHERE source=?', (source,)).fetchone()
+                if current != previous or db.execute("SELECT 1 FROM settings WHERE key='emergency_stop' AND value='true'").fetchone():
+                    return None
+                encoded = json.dumps(position, sort_keys=True)
+                if current != (encoded,):
+                    db.execute('INSERT OR REPLACE INTO wazuh_positions VALUES (?,?)', (source, encoded))
+                if not report['coverage']['discovered'] and not report['errors'] and not report['skipped']:
+                    return None
             seen = set()
             imported = []
             for digest, kind, alert in candidates:

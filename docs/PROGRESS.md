@@ -278,3 +278,18 @@ Reindexing produced no duplicates. The authenticated API reflected the worker
 stop file and kept the private fixture path out of summaries. Go tests, 118
 Python tests and 11 Chromium tests passed. Windows runtime, scheduling,
 native notifications and real Defender outcomes remain unverified.
+
+## Continuous local Wazuh ingestion
+
+The installed CLI supports incremental local Wazuh 4.x feeds. SQLite commits
+the offset, report, deduplication keys, review queue, alert and preservation
+hold together. The installed service template validated and remains disabled
+because /var/ossec is absent. No manager or agent was provisioned.
+
+124 Python tests passed. A separate installed-worker check verified restart,
+append, hold creation and redacted console output against a temporary feed.
+Fixture tests include partial writes, rotation, rapid regrowth, input limits,
+disk failure rollback and stop handling. The watcher checks the final 256
+committed bytes for rewrites. It cannot detect every in-place change or claim
+complete delivery across rotation. Live manager forwarding and endpoint
+acceptance remain outstanding.

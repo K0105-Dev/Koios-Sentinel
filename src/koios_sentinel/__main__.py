@@ -112,6 +112,10 @@ def main(argv=None):
     ingest = wazuh_commands.add_parser('import', help='read a bounded alerts.json export')
     ingest.add_argument('file', type=Path)
     ingest.add_argument('--source', default='local-manager', help='stable local alias for deduplication')
+    follow = wazuh_commands.add_parser('watch', help='follow a local Wazuh manager NDJSON stream')
+    follow.add_argument('file', type=Path)
+    follow.add_argument('--source', default='local-manager')
+    follow.add_argument('--interval', type=positive, default=5)
     wazuh_commands.add_parser('holds', help='list reports preserved for trusted-environment review')
     release = wazuh_commands.add_parser('release', help='release a preservation hold after owner review')
     release.add_argument('id')
@@ -239,7 +243,13 @@ def main(argv=None):
             return 0
         if args.command == 'wazuh':
             adapter = Wazuh(store)
-            if args.wazuh_command == 'holds':
+            if args.wazuh_command == 'watch':
+                try:
+                    for result in adapter.watch(args.file, args.source, args.interval):
+                        print(json.dumps(redacted(result)), flush=True)
+                except KeyboardInterrupt:
+                    pass
+            elif args.wazuh_command == 'holds':
                 print(json.dumps(store.held_reports(), indent=2))
             elif args.wazuh_command == 'release':
                 print(json.dumps(adapter.release(args.id, args.reason), indent=2))

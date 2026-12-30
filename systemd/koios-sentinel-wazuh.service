@@ -1,0 +1,20 @@
+[Unit]
+Description=Observe the local Wazuh 4.x manager alert feed
+
+[Service]
+Type=simple
+Environment=XDG_STATE_HOME=%h/.local/state
+ExecStart=%h/.local/share/koios-sentinel/venv/bin/koios-sentinel wazuh watch /var/ossec/logs/alerts/alerts.json
+UMask=0077
+NoNewPrivileges=yes
+ProtectSystem=strict
+ReadWritePaths=%h/.local/state/koios-sentinel
+CPUQuota=15%
+MemoryMax=512M
+Nice=10
+Restart=on-failure
+RestartSec=30s
+StandardOutput=null
+
+[Install]
+WantedBy=default.target
