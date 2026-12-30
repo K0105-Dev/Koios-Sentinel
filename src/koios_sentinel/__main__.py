@@ -13,6 +13,7 @@ import time
 from .alerts import Alerts
 from .integrity import Integrity
 from .jobs import Jobs
+from .pilot import annotate, daily_context, pilot
 from .policy import Action, Policy
 from .review import ReviewError, ReviewQueue
 from .scanner import scan
@@ -47,6 +48,7 @@ def main(argv=None):
     report = commands.add_parser('report', help='show a stored report')
     report.add_argument('id')
     report.add_argument('--redacted', action='store_true')
+    commands.add_parser('pilot', help='show seven local days of daily scan evidence')
     commands.add_parser('status', help='show observation and stop state')
     commands.add_parser('stop', help='persistently stop new background work')
     commands.add_parser('resume', help='resume observation')
@@ -136,6 +138,9 @@ def main(argv=None):
     try:
         store = Store(args.state_dir)
         policy = Policy(store)
+        if args.command == 'pilot':
+            print(json.dumps(pilot(store), indent=2))
+            return 0
         if args.command == 'jobs':
             scheduler = Jobs(store)
             if args.job_command == 'configure-weekly':
@@ -272,6 +277,7 @@ def main(argv=None):
                     print('Scanning is paused by emergency stop or maintenance mode.', file=sys.stderr)
                     return 3
                 result = None
+                context = daily_context(args.scanner, args.folders)
                 next_control_check = 0
                 def scan_stop_reason():
                     nonlocal next_control_check
@@ -286,6 +292,7 @@ def main(argv=None):
                     if store.setting('emergency_stop', False) or store.setting('maintenance_mode', False):
                         break
                     result = scan(args.folders, args.scanner, args.timeout, stop_reason=scan_stop_reason)
+                    annotate(result, context)
                     result['attempt'] = attempt + 1
                     store.save(result)
                     print(json.dumps(result, indent=2))

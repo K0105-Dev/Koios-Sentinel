@@ -111,3 +111,9 @@ The owner requested an audible alarm when the entire project is finished and ver
 7. Go service, Windows Defender adapter/installers, second-device installation/offline/removal/rollback tests, optional minimal central status view.
 
 Do not mark the project finished based solely on unit tests. The seven-day observation, interactive OS authentication, external test-manager integration and second-laptop rollout require actual evidence. Keep observation mode enabled until the owner chooses specific routine actions.
+
+## Daily pilot evidence
+
+The installed CLI and daily worker now support `koios-sentinel pilot`. This local seven-calendar-day view counts each day once when a daily service invocation checked files and finished with complete or incomplete coverage. It groups retries by invocation start day and shows gaps, failures, signature age, duration and cumulative service CPU and memory peak when available. Inspect incomplete reports before assessing coverage. Failed, deferred, empty, manual CLI and weekly scans do not count. Starting the daily service manually counts as a service invocation. Timer catch-up needs separate evidence.
+
+The initial 30 December scan started before this instrumentation was installed and cannot be counted automatically. The installed CLI and pilot module were updated individually during that scan. The other installed modules remain from the 9605605 wheel. The two new pilot tests bring the passing Python suite to 90.
