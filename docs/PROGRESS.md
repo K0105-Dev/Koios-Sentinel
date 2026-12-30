@@ -219,3 +219,15 @@ verified restoration. All 116 Python tests passed including concurrent claims,
 unknown state preservation and stop before apply. The journal currently covers
 only the isolated fixture. Real adapter recovery and disposable-system rollback
 validation are still required.
+
+## Persistent timer restart acceptance
+
+Ran `tests/timer_acceptance.py` with the installed worker, real ClamAV and
+temporary user units derived from the daily templates. The timer was stopped
+across the 2026-12-30 19:39:00 UTC deadline. No scan ran while stopped.
+Reactivation triggered a scan at 19:39:02.393446 UTC. It checked one benign
+fixture and stored one completed report. Restarting the timer again produced
+no duplicate. Temporary units, timer stamp and private state were removed.
+The test changes the calendar deadline, jitter, runtime paths and scan scope.
+It exercises timer restart inside a running user manager. A manager restart
+and seven daily pilot reports remain separate acceptance checks.
