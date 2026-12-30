@@ -1,0 +1,85 @@
+"""Private local report history and durable review queue."""
+from contextlib import contextmanager
+from datetime import datetime, timedelta, timezone
+import json
+import os
+from pathlib import Path
+import sqlite3
+
+
+def default_state_dir():
+    return Path(os.environ.get('XDG_STATE_HOME', Path.home() / '.local/state')) / 'koios-sentinel'
+
+
+class Store:
+    def __init__(self, directory=None):
+        self.directory = Path(directory) if directory else default_state_dir()
+        self.directory.mkdir(parents=True, exist_ok=True, mode=0o700)
+        self.path = self.directory / 'sentinel.sqlite3'
+        fd = os.open(self.path, os.O_CREAT | os.O_RDWR, 0o600)
+        os.close(fd)
+        os.chmod(self.path, 0o600)
+        with self.connect() as db:
+            db.executescript('''
+                CREATE TABLE IF NOT EXISTS reports (
+                    id TEXT PRIMARY KEY, started_at TEXT NOT NULL,
+                    status TEXT NOT NULL, severity TEXT NOT NULL, body TEXT NOT NULL);
+                CREATE TABLE IF NOT EXISTS reviews (
+                    report_id TEXT PRIMARY KEY REFERENCES reports(id) ON DELETE CASCADE,
+                    state TEXT NOT NULL DEFAULT 'pending', result TEXT);
+                CREATE TABLE IF NOT EXISTS settings (key TEXT PRIMARY KEY, value TEXT NOT NULL);
+            ''')
+
+    @contextmanager
+    def connect(self):
+        db = sqlite3.connect(self.path, timeout=30)
+        db.execute('PRAGMA foreign_keys = ON')
+        db.execute('PRAGMA secure_delete = ON')
+        try:
+            with db:
+                yield db
+        finally:
+            db.close()
+
+    def save(self, report):
+        with self.connect() as db:
+            db.execute('INSERT INTO reports VALUES (?, ?, ?, ?, ?)',
+                       (report['id'], report['started_at'], report['status'],
+                        report['severity'], json.dumps(report)))
+            db.execute('INSERT INTO reviews (report_id) VALUES (?)', (report['id'],))
+
+    def reports(self, limit=20):
+        with self.connect() as db:
+            return [json.loads(row[0]) for row in db.execute(
+                'SELECT body FROM reports ORDER BY started_at DESC, rowid DESC LIMIT ?', (limit,))]
+
+    def get(self, report_id):
+        with self.connect() as db:
+            row = db.execute('SELECT body FROM reports WHERE id = ?', (report_id,)).fetchone()
+        return json.loads(row[0]) if row else None
+
+    def setting(self, key, default=None):
+        with self.connect() as db:
+            row = db.execute('SELECT value FROM settings WHERE key = ?', (key,)).fetchone()
+        return json.loads(row[0]) if row else default
+
+    def set_setting(self, key, value):
+        with self.connect() as db:
+            db.execute('INSERT OR REPLACE INTO settings VALUES (?, ?)', (key, json.dumps(value)))
+
+    def prune(self, days=30):
+        cutoff = (datetime.now(timezone.utc) - timedelta(days=days)).isoformat()
+        with self.connect() as db:
+            count = db.execute('DELETE FROM reports WHERE started_at < ?', (cutoff,)).rowcount
+        return count
+
+
+def redacted(report):
+    """Allowlist only. No arbitrary scanner messages, filenames or signature strings."""
+    return {key: report[key] for key in (
+        'schema_version', 'id', 'event_type', 'started_at', 'finished_at',
+        'status', 'severity', 'files_discovered', 'files_scanned') } | {
+            'skipped_count': len(report['skipped']), 'finding_count': len(report['findings']),
+            'error_count': len(report['errors']),
+            'signature_age_hours': report['signature']['age_hours'],
+            'signature_stale': report['signature']['stale']}

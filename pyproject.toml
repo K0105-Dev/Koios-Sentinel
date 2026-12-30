@@ -1,7 +1,13 @@
 [project]
-name = "Koios-sentinel"
+name = "koios-sentinel"
 version = "0.1.0"
 description = "An AI-powered security system"
 readme = "README.md"
 requires-python = ">=3.14"
 dependencies = []
+
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+[project.scripts]
+koios-sentinel = "koios_sentinel.__main__:main"

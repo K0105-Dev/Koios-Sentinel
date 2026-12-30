@@ -1,0 +1,130 @@
+"""Read-only ClamAV adapter. Coverage and detections are independent facts."""
+from datetime import datetime, timezone
+import os
+from pathlib import Path
+import stat
+import subprocess
+import tempfile
+import time
+import uuid
+
+
+def utcnow():
+    return datetime.now(timezone.utc).isoformat()
+
+
+def inventory(scopes):
+    files, skipped = set(), []
+
+    def visit(path):
+        try:
+            mode = path.lstat().st_mode
+            if stat.S_ISLNK(mode):
+                skipped.append({"path": str(path), "reason": "symlink excluded"})
+            elif stat.S_ISDIR(mode):
+                with os.scandir(path) as entries:
+                    for entry in entries:
+                        visit(Path(entry.path))
+            elif stat.S_ISREG(mode):
+                if '\n' in str(path) or '\r' in str(path):
+                    skipped.append({"path": str(path), "reason": "unsupported newline in filename"})
+                else:
+                    with path.open('rb'):
+                        pass
+                    files.add(str(path))
+            else:
+                skipped.append({"path": str(path), "reason": "special file excluded"})
+        except (OSError, RecursionError) as exc:
+            skipped.append({"path": str(path), "reason": str(exc)})
+
+    for scope in scopes:
+        visit(Path(scope))
+    return sorted(files), skipped
+
+
+def scan(scopes, scanner='clamscan', timeout=3600):
+    scopes = list(dict.fromkeys(os.path.abspath(os.path.expanduser(p)) for p in scopes))
+    report = {"schema_version": 1, "id": str(uuid.uuid4()), "event_type": "scan",
+              "started_at": utcnow(), "scope": scopes, "status": "failed",
+              "signature": {"version": None, "age_hours": None, "stale": None},
+              "files_discovered": 0, "files_scanned": 0, "skipped": [],
+              "findings": [], "errors": [], "exit_code": None}
+    start = time.monotonic()
+    files, report['skipped'] = inventory(scopes)
+    report['files_discovered'] = len(files)
+    env = dict(os.environ, LC_ALL='C')
+    try:
+        version = subprocess.run([scanner, '--version'], capture_output=True, text=True,
+                                 timeout=min(timeout, 30), env=env, check=False)
+        if version.returncode != 0:
+            raise RuntimeError('Scanner version check failed: ' + version.stderr.strip())
+        report['signature']['version'] = version.stdout.strip()
+        try:
+            stamp = version.stdout.strip().split('/', 2)[2]
+            signature_time = datetime.strptime(stamp, '%a %b %d %H:%M:%S %Y').astimezone()
+            age = (datetime.now(timezone.utc) - signature_time).total_seconds() / 3600
+            if age >= 0:
+                report['signature'].update(age_hours=round(age, 2), stale=age > 48)
+        except (IndexError, ValueError):
+            pass
+        if files:
+            with tempfile.TemporaryDirectory(prefix='koios-scan-') as temp:
+                listing = Path(temp) / 'files'
+                listing.write_text(''.join(f'{path}\n' for path in files))
+                with (Path(temp) / 'output').open('w+') as output:
+                    try:
+                        result = subprocess.run(
+                            [scanner, '--stdout', '--no-summary', '--verbose',
+                             '--follow-dir-symlinks=0', '--follow-file-symlinks=0',
+                             '--alert-exceeds-max=yes', '--alert-encrypted=yes',
+                             '--file-list=' + str(listing)],
+                            stdout=output, stderr=subprocess.STDOUT, timeout=timeout,
+                            env=env, check=False)
+                        report['exit_code'] = result.returncode
+                    except subprocess.TimeoutExpired:
+                        report['errors'].append(f'Scanner timed out after {timeout} seconds')
+                    finally:
+                        output.seek(0)
+                        parse_output(output, files, report)
+            if report['exit_code'] not in (0, 1, None):
+                report['errors'].append(f"Scanner exited with code {report['exit_code']}")
+        else:
+            report['exit_code'] = 0
+        if report['errors'] and not report['files_scanned']:
+            report['status'] = 'failed'
+        elif report['skipped'] or report['errors']:
+            report['status'] = 'incomplete'
+        else:
+            report['status'] = 'completed'
+    except (OSError, subprocess.TimeoutExpired, RuntimeError) as exc:
+        report['errors'].append(str(exc))
+        report['skipped'].extend({'path': p, 'reason': 'scanner did not complete'} for p in files)
+    report['finished_at'] = utcnow()
+    report['duration_seconds'] = round(time.monotonic() - start, 3)
+    report['severity'] = ('urgent' if report['findings'] else
+                          'warning' if report['status'] != 'completed' or
+                          report['signature']['stale'] is not False else 'info')
+    return report
+
+
+def parse_output(lines, files, report):
+    pending = set(files)
+    for line in lines:
+        line = line.rstrip('\r\n')
+        path, sep, result = line.rpartition(': ')
+        if sep and path in pending:
+            pending.remove(path)
+            if result == 'OK' or result == 'Empty file':
+                report['files_scanned'] += 1
+            elif result.endswith(' FOUND'):
+                name = result.removesuffix(' FOUND')
+                if name.startswith(('Heuristics.Limits.', 'Heuristics.Encrypted.')):
+                    report['skipped'].append({'path': path, 'reason': name})
+                else:
+                    report['files_scanned'] += 1
+                    report['findings'].append({'path': path, 'signature': name})
+            else:
+                report['skipped'].append({'path': path, 'reason': result})
+        elif 'ERROR' in line or 'WARNING' in line:
+            report['errors'].append(line)
+    report['skipped'].extend({'path': p, 'reason': 'no scan result returned'} for p in sorted(pending))
