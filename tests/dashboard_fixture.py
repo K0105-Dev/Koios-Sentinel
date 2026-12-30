@@ -4,6 +4,7 @@ import tempfile
 from koios_sentinel.dashboard import DashboardServer
 from koios_sentinel.policy import Policy
 from koios_sentinel.review import ReviewQueue
+from koios_sentinel.integrity import Integrity
 import json
 from koios_sentinel.store import Store
 
@@ -22,6 +23,15 @@ with tempfile.TemporaryDirectory(prefix='koios-ui-test-') as temp:
         'report_id': 'fixture-scan', 'risk': 'unknown', 'summary': 'Coverage is incomplete.',
         'evidence': ['One path was skipped.'], 'uncertainty': 'Cannot verify skipped contents.',
         'next_step': 'inspect_local_report'}))
+    source = Path(temp) / 'integrity-scope'
+    source.mkdir()
+    config = source / 'private-integrity.txt'
+    config.write_text('initial setting')
+    integrity = Integrity(store)
+    baseline = integrity.capture([source])
+    integrity.accept(baseline['id'], baseline['fingerprint'])
+    config.write_text('changed setting')
+    integrity.check(baseline['id'])
     Policy(store).control('maintenance_mode', True)
     with DashboardServer(store, port=18765, token='fixture-session') as server:
         server.serve_forever()

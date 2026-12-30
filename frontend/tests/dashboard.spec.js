@@ -11,7 +11,7 @@ test('offline reports, queue, audit and untrusted evidence render safely', async
   await expect(page.getByRole('heading', {name: 'Know what was checked.'})).toBeVisible();
   await expect(page.getByText('Maintenance mode is active.')).toBeVisible();
   await expect(page.getByRole('cell', {name: 'incomplete'})).toBeVisible();
-  await page.getByRole('button', {name: 'Details'}).click();
+  await page.getByRole('row').filter({hasText:'Antivirus'}).getByRole('button', {name: 'Details'}).click();
   await expect(page.getByRole('heading', {name: 'Coverage gaps (1)'})).toBeVisible();
   await expect(page.getByText('<img src=x onerror=alert(1)>', {exact: false}).first()).toBeVisible();
   await expect(page.locator('img')).toHaveCount(0);
@@ -36,4 +36,16 @@ test('mobile layout and missing authentication', async ({page}) => {
   await expect(page.getByRole('heading', {name:'Scan history', exact:true})).toBeVisible();
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
   await page.screenshot({path:'test-results/dashboard-mobile.png', fullPage:true});
+});
+
+
+test('file-integrity reports show coverage and local change evidence', async ({page}) => {
+  await page.goto('/#token=fixture-session');
+  const row = page.getByRole('row').filter({hasText:'File integrity'});
+  await expect(row).toBeVisible();
+  await expect(row).toContainText('Not applicable');
+  await expect(row).toContainText('1 / 1');
+  await row.getByRole('button', {name:'Details'}).click();
+  await expect(page.getByText('Baseline attributes changed', {exact:false}).first()).toBeVisible();
+  await expect(page.getByText('Coverage gaps (0)', {exact:true})).toBeVisible();
 });

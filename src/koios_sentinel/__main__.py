@@ -8,6 +8,7 @@ import sqlite3
 from pathlib import Path
 import sys
 
+from .integrity import Integrity
 from .policy import Action, Policy
 from .review import ReviewError, ReviewQueue
 from .scanner import scan
@@ -69,6 +70,22 @@ def main(argv=None):
     import_review = review_commands.add_parser('import', help='validate and store a manual ChatGPT review')
     import_review.add_argument('id')
     import_review.add_argument('file', type=Path)
+    integrity = commands.add_parser('integrity', help='capture, accept and check file-integrity baselines')
+    integrity_commands = integrity.add_subparsers(dest='integrity_command', required=True)
+    capture = integrity_commands.add_parser('capture', help='create a baseline preview without accepting it')
+    capture.add_argument('paths', nargs='+')
+    capture.add_argument('--max-bytes', type=positive, default=16 * 1024 * 1024)
+    accept = integrity_commands.add_parser('accept', help='accept the exact unchanged preview')
+    accept.add_argument('id')
+    accept.add_argument('fingerprint')
+    integrity_commands.add_parser('list', help='list local baseline IDs')
+    show = integrity_commands.add_parser('show', help='show baseline details')
+    show.add_argument('id')
+    check = integrity_commands.add_parser('check', help='compare files to an accepted baseline')
+    check.add_argument('id')
+    watch = integrity_commands.add_parser('watch', help='poll an accepted baseline and record changed observations')
+    watch.add_argument('id')
+    watch.add_argument('--interval', type=positive, default=60)
     args = parser.parse_args(argv)
     if args.command == 'dashboard' and args.port > 65535:
         parser.error('port must be between 1 and 65535')
@@ -76,6 +93,32 @@ def main(argv=None):
     try:
         store = Store(args.state_dir)
         policy = Policy(store)
+        if args.command == 'integrity':
+            integrity = Integrity(store)
+            if args.integrity_command in ('capture', 'accept', 'check') and store.setting('emergency_stop', False):
+                print('Emergency stop is active.', file=sys.stderr)
+                return 3
+            if args.integrity_command == 'capture':
+                result = integrity.capture(args.paths, args.max_bytes)
+                print(json.dumps(result, indent=2))
+                return 2 if result['snapshot']['skipped'] else 0
+            if args.integrity_command == 'accept':
+                print(json.dumps(integrity.accept(args.id, args.fingerprint), indent=2))
+            elif args.integrity_command == 'show':
+                print(json.dumps(integrity.get(args.id), indent=2))
+            elif args.integrity_command == 'list':
+                print(json.dumps(integrity.list(), indent=2))
+            elif args.integrity_command == 'watch':
+                try:
+                    for result in integrity.watch(args.id, args.interval):
+                        print(json.dumps(result), flush=True)
+                except KeyboardInterrupt:
+                    pass
+            elif args.integrity_command == 'check':
+                result = integrity.check(args.id)
+                print(json.dumps(result, indent=2))
+                return 2 if result['status'] != 'completed' else 1 if result['findings'] else 0
+            return 0
         if args.command == 'review':
             queue = ReviewQueue(store)
             if args.review_command in ('enable', 'disable'):

@@ -1,0 +1,20 @@
+[Unit]
+Description=Koios Sentinel integrity monitoring for baseline %i
+
+[Service]
+Type=simple
+Environment=XDG_STATE_HOME=%h/.local/state
+ExecStart=%h/.local/share/koios-sentinel/venv/bin/koios-sentinel integrity watch %i --interval 60
+UMask=0077
+NoNewPrivileges=yes
+ProtectSystem=strict
+ReadWritePaths=%h/.local/state/koios-sentinel
+Nice=15
+IOSchedulingClass=idle
+CPUQuota=10%
+MemoryMax=512M
+StandardOutput=null
+StandardError=journal
+
+[Install]
+WantedBy=default.target

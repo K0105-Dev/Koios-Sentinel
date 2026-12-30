@@ -1,0 +1,138 @@
+import json
+from pathlib import Path
+import tempfile
+import unittest
+from unittest.mock import patch
+
+from koios_sentinel.integrity import Integrity, file_record, snapshot
+from koios_sentinel.store import Store, redacted
+
+
+class IntegrityTests(unittest.TestCase):
+    def setUp(self):
+        self.temp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.temp.cleanup)
+        self.root = Path(self.temp.name)
+        self.scope = self.root / 'scope'
+        self.scope.mkdir()
+        self.file = self.scope / 'private-configuration'
+        self.file.write_text('fixture settings')
+        self.store = Store(self.root / 'state')
+        self.integrity = Integrity(self.store)
+
+    def baseline(self, paths=None):
+        baseline = self.integrity.capture(paths or [self.scope])
+        return self.integrity.accept(baseline['id'], baseline['fingerprint'])
+
+    def test_baseline_requires_exact_fresh_approval(self):
+        baseline = self.integrity.capture([self.scope])
+        with self.assertRaisesRegex(ValueError, 'explicitly'):
+            self.integrity.check(baseline['id'])
+        with self.assertRaisesRegex(ValueError, 'changed or expired'):
+            self.integrity.accept(baseline['id'], 'different')
+        self.file.write_text('changed after preview')
+        with self.assertRaisesRegex(ValueError, 'Files changed'):
+            self.integrity.accept(baseline['id'], baseline['fingerprint'])
+
+    def test_unchanged_modified_added_deleted_and_metadata(self):
+        baseline = self.baseline()
+        self.assertEqual(self.integrity.check(baseline['id'])['findings'], [])
+        self.file.write_text('changed setting')
+        self.file.chmod(0o600)
+        added = self.scope / 'new-file'
+        added.write_text('new')
+        report = self.integrity.check(baseline['id'])
+        self.assertEqual(report['status'], 'completed')
+        self.assertEqual(report['change_counts']['modified'], 1)
+        self.assertEqual(report['change_counts']['added'], 1)
+        modification = next(item for item in report['findings'] if item['kind'] == 'modified')
+        self.assertIn('sha256', modification['changed_attributes'])
+        self.file.unlink()
+        report = self.integrity.check(baseline['id'])
+        self.assertEqual(report['change_counts']['deleted'], 1)
+        self.assertEqual(self.integrity.get(baseline['id'])['snapshot'], baseline['snapshot'])
+
+    def test_missing_direct_file_is_missing_evidence_and_finding(self):
+        baseline = self.baseline([self.file])
+        self.file.unlink()
+        report = self.integrity.check(baseline['id'])
+        self.assertEqual(report['status'], 'incomplete')
+        self.assertEqual(report['change_counts']['missing'], 1)
+        self.assertEqual(report['coverage']['checked'], 0)
+
+    def test_unreadable_directory_does_not_claim_all_files_deleted(self):
+        baseline = self.baseline()
+        with patch('koios_sentinel.integrity.os.scandir', side_effect=PermissionError('fixture denied')):
+            report = self.integrity.check(baseline['id'])
+        self.assertEqual(report['status'], 'incomplete')
+        self.assertEqual(report['change_counts']['deleted'], 0)
+        self.assertTrue(report['skipped'])
+
+    def test_symlinks_and_limits_block_incomplete_baseline_acceptance(self):
+        (self.scope / 'link').symlink_to(self.file)
+        baseline = self.integrity.capture([self.scope], max_bytes=3)
+        self.assertEqual(len(baseline['snapshot']['skipped']), 2)
+        with self.assertRaisesRegex(ValueError, 'empty or incomplete'):
+            self.integrity.accept(baseline['id'], baseline['fingerprint'])
+        with self.assertRaises(OSError):
+            file_record(self.scope / 'link', 100)
+
+    def test_private_details_stay_out_of_export_and_report_is_queued(self):
+        baseline = self.baseline()
+        self.file.write_text('changed')
+        report = self.integrity.check(baseline['id'])
+        exported = json.dumps(redacted(report))
+        self.assertNotIn('private-configuration', exported)
+        self.assertNotIn('sha256', exported)
+        self.assertNotIn(str(self.root), exported)
+        self.assertEqual(redacted(report)['change_counts']['modified'], 1)
+        self.assertEqual(self.store.get(report['id']), report)
+        with self.store.connect() as db:
+            self.assertEqual(db.execute('SELECT state FROM reviews WHERE report_id = ?', (report['id'],)).fetchone()[0], 'pending')
+
+    def test_watcher_deduplicates_changes_but_manual_checks_remain_auditable(self):
+        baseline = self.baseline()
+        self.assertIsNotNone(self.integrity.check(baseline['id'], changes_only=True))
+        self.assertIsNone(self.integrity.check(baseline['id'], changes_only=True))
+        self.file.write_text('a new state')
+        self.assertIsNotNone(self.integrity.check(baseline['id'], changes_only=True))
+        self.assertIsNone(self.integrity.check(baseline['id'], changes_only=True))
+        self.assertIsNotNone(self.integrity.check(baseline['id']))
+        self.assertEqual(len(self.store.reports()), 3)
+
+    def test_watch_pauses_at_stop_and_resumes_without_reading_while_paused(self):
+        baseline = self.baseline()
+        self.store.set_setting('emergency_stop', True)
+        watcher = self.integrity.watch(baseline['id'], interval=1)
+        def resume(_):
+            self.assertEqual(self.store.reports(), [])
+            self.store.set_setting('emergency_stop', False)
+        with patch('koios_sentinel.integrity.time.sleep', side_effect=resume):
+            result = next(watcher)
+        self.assertEqual(result['status'], 'completed')
+        watcher.close()
+
+    def test_duplicate_watch_is_rejected(self):
+        baseline = self.baseline()
+        first = self.integrity.watch(baseline['id'])
+        next(first)
+        second = self.integrity.watch(baseline['id'])
+        with self.assertRaisesRegex(ValueError, 'already owns'):
+            next(second)
+        first.close()
+        second.close()
+
+    def test_baseline_expiry_and_stored_corruption(self):
+        baseline = self.integrity.capture([self.scope])
+        with self.store.connect() as db:
+            db.execute("UPDATE integrity_baselines SET expires_at = '2000-01-01T00:00:00+00:00'")
+        with self.assertRaisesRegex(ValueError, 'expired'):
+            self.integrity.accept(baseline['id'], baseline['fingerprint'])
+        with self.store.connect() as db:
+            db.execute("UPDATE integrity_baselines SET body = '{}' ")
+        with self.assertRaisesRegex(ValueError, 'integrity check'):
+            self.integrity.get(baseline['id'])
+
+
+if __name__ == '__main__':
+    unittest.main()

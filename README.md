@@ -149,3 +149,39 @@ systemctl --user enable --now koios-sentinel-review.timer
 ```
 
 The timer alone cannot opt you into uploads. Remove it with `systemctl --user disable --now koios-sentinel-review.timer`. It is not automatically installed by the package.
+
+## File-integrity monitoring
+
+Capture selected local configuration files or directories, inspect the preview, and explicitly accept its exact fingerprint:
+
+```sh
+koios-sentinel integrity capture /path/to/test-configuration
+koios-sentinel integrity show BASELINE_ID
+koios-sentinel integrity accept BASELINE_ID FINGERPRINT
+koios-sentinel integrity check BASELINE_ID
+koios-sentinel integrity list
+```
+
+Acceptance expires after 15 minutes and rechecks the selected files. A changed, empty or incomplete preview cannot become an accepted baseline. Files are never restored or changed by this module. Do not baseline a suspected compromised system as trusted; establish a baseline from independently verified state.
+
+Checks compare SHA-256 content digests, file size, permissions, ownership and modification time. New, modified and deleted files are reported. An unreadable directory is a coverage gap, not proof that all its files were deleted. A missing directly selected file is reported as both missing evidence and a finding. Symbolic links, special files and files larger than 16 MiB are excluded with an explanation; `capture --max-bytes` changes the per-file bound. Reads detect common changes during hashing, but this is not an atomic filesystem snapshot or a defense against a compromised kernel. Local baseline records have a consistency fingerprint, not tamper-proof storage against an attacker with the same account.
+
+Reports use the shared observation envelope and appear in the dashboard/review queue. Redacted integrity exports contain coverage and change counts, not paths, digests or ownership details. Accepted baselines are persistent owner configuration; unaccepted proposals and raw reports are pruned after 30 days when retention runs.
+
+For repeated checks:
+
+```sh
+koios-sentinel integrity watch BASELINE_ID --interval 60
+```
+
+The watcher records a report on the first observation and whenever findings or coverage change. Identical repeated observations are suppressed. Manual `check` always records a report. Emergency stop pauses watcher reads until resumed. Integrity monitoring remains active during maintenance mode. Polling can miss transient changes between checks; the planned Wazuh real-time agent is still a separate integration.
+
+After the normal service installation, install the optional per-baseline watcher:
+
+```sh
+cp systemd/koios-sentinel-integrity@.service ~/.config/systemd/user/
+systemctl --user daemon-reload
+systemctl --user enable --now koios-sentinel-integrity@BASELINE_ID.service
+```
+
+Replace `BASELINE_ID` with an accepted UUID from `integrity list`. Stop/remove that watcher using `systemctl --user disable --now koios-sentinel-integrity@BASELINE_ID.service`. The template limits CPU and memory and provides no privileges beyond the desktop user's existing access.

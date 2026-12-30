@@ -71,15 +71,27 @@ class Store:
         cutoff = (datetime.now(timezone.utc) - timedelta(days=days)).isoformat()
         with self.connect() as db:
             count = db.execute('DELETE FROM reports WHERE started_at < ?', (cutoff,)).rowcount
+            if db.execute("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'integrity_baselines'").fetchone():
+                db.execute('DELETE FROM integrity_baselines WHERE accepted_at IS NULL AND created_at < ?', (cutoff,))
         return count
 
 
 def redacted(report):
-    """Allowlist only. No arbitrary scanner messages, filenames or signature strings."""
-    return {key: report[key] for key in (
-        'schema_version', 'id', 'event_type', 'started_at', 'finished_at',
-        'status', 'severity', 'files_discovered', 'files_scanned') } | {
-            'skipped_count': len(report['skipped']), 'finding_count': len(report['findings']),
-            'error_count': len(report['errors']),
-            'signature_age_hours': report['signature']['age_hours'],
-            'signature_stale': report['signature']['stale']}
+    """Allowlist only. No arbitrary paths, hashes, evidence strings or scanner output."""
+    result = {key: report[key] for key in (
+        'schema_version', 'id', 'event_type', 'started_at', 'finished_at', 'status', 'severity')}
+    result.update(skipped_count=len(report['skipped']), finding_count=len(report['findings']),
+                  error_count=len(report['errors']))
+    if report['event_type'] == 'scan':
+        result.update(files_discovered=report['files_discovered'], files_scanned=report['files_scanned'],
+                      coverage={'unit': 'files', 'discovered': report['files_discovered'], 'checked': report['files_scanned']},
+                      signature_age_hours=report['signature']['age_hours'], signature_stale=report['signature']['stale'])
+    else:
+        coverage = report['coverage']
+        if coverage['unit'] not in ('files', 'alerts', 'checks'):
+            raise ValueError('Unsupported coverage unit')
+        result['coverage'] = {key: coverage[key] for key in ('unit', 'discovered', 'checked')}
+        if report['event_type'] == 'integrity':
+            result['change_counts'] = {key: report['change_counts'].get(key, 0)
+                                       for key in ('added', 'modified', 'deleted', 'missing')}
+    return result

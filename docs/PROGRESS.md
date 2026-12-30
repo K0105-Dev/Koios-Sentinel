@@ -11,9 +11,9 @@ Source: the owner's Koios Sentinel implementation plan, dated 29 December 2026. 
 - One retry for failed scans, process locking, persistent emergency stop for subsequent scans.
 - Daily user systemd service/timer templates with persistent catch-up, resource limits and private output handling.
 
-## Validation on 29 December 2026 (local time)
+## Validation (latest checks: 30 December 2026 local time)
 
-- Thirty-one Python tests and two Chromium browser tests passed, including timeout findings, privacy, stop/retry and retention behavior.
+- Forty-one Python tests and three Chromium browser tests passed, including timeout findings, privacy, stop/retry and retention behavior.
 - Actual ClamAV 1.4.7 scanned a benign text file and an empty file: completed, 2/2 files, no findings, signature age approximately 21 hours.
 - Real unreadable-file check passed: incomplete coverage, one scanned file and one skipped file. Missing-scanner check passed: failed, no files claimed scanned.
 - Editable package installation and CLI entry point are checked locally.
@@ -43,6 +43,15 @@ Source: the owner's Koios Sentinel implementation plan, dated 29 December 2026. 
 - Local Codex CLI 0.180.0 is installed and reports ChatGPT sign-in. Actual feature-list inspection confirmed the requested tool-disable overrides are accepted. No model invocation or report upload was performed during this implementation.
 - Stub-process tests verify payload redaction, CLI flags, API-key exclusion, timeout, failures, schema rejection and successful persistence. Live model behavior/runtime isolation remain rollout checks, not proven by the stubs.
 
+## Implemented: local file-integrity observations
+
+- Shared version-2 observation envelope alongside existing version-1 scan reports.
+- Bounded regular-file hashing, ownership/mode/mtime comparison, explicit baseline capture/acceptance, freshness/recheck gates and audit entries.
+- Readable-directory deletions distinguished from unreadable or missing scope; change counts exported without paths/digests.
+- Optional polling watcher with per-baseline locking, duplicate suppression and emergency-stop pause/resume; user service template with resource limits.
+- Dashboard renders integrity coverage and local changes; browser fixture uses a real temporary baseline and changed file. A separate CLI acceptance run verified capture, explicit acceptance, an initial watcher observation and a subsequent detected file change. The instantiated service template validates with the checkout executable.
+- This does not replace the planned Wazuh real-time/rootkit integration or prove host trust. Live system baseline selection remains an owner setup step.
+
 ## Owner completion notification
 
 The owner requested an audible alarm when the entire project is finished and verified. A local `koios-completion.path` unit is active, watching `~/.local/state/koios-sentinel/completion.ready`. Its helper sends a desktop notification and plays the system alarm, then records results in `completion-signal.json`. No readiness marker has been created and no alarm has been triggered. Create that marker only after the full completion audit passes; intermediate commits do not count as completion.
@@ -59,7 +68,7 @@ The owner requested an audible alarm when the entire project is finished and ver
 ## Remaining implementation
 
 1. Extend the policy/audit foundation with adapter-verified facts, atomic single-use execution grants and crash reconciliation. No privileged executor until fresh OS authentication and interruption handling are validated.
-2. Rootkit/file-integrity adapter and trusted-environment review guidance; test manager integration for Wazuh.
+2. Wazuh real-time/rootkit adapter, evidence preservation and test-manager integration. Local file-integrity baselines and polling are implemented; external integration remains outstanding.
 3. Add tray/interactive alerts. The Codex review adapter, durable retry queue and validated responses are implemented; live-provider integration and unattended operation remain to be verified. No reports have been uploaded.
 4. Read-only inventory, health and diagnostics; incident grouping across apps; monthly baseline comparison and missing-evidence reporting.
 5. Preview/recovery workflow, maintenance mode, durable interrupted-action handling, watchdog; named routine operations remain disabled until explicit owner enablement after the pilot.
