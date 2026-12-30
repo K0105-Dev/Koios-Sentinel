@@ -3,6 +3,7 @@ from pathlib import Path
 import tempfile
 from koios_sentinel.dashboard import DashboardServer
 from koios_sentinel.policy import Policy
+from koios_sentinel.jobs import Jobs
 from koios_sentinel.review import ReviewQueue
 from koios_sentinel.integrity import Integrity
 from koios_sentinel.wazuh import Wazuh
@@ -55,6 +56,9 @@ with tempfile.TemporaryDirectory(prefix='koios-ui-test-') as temp:
     monthly.accept(baseline['id'], baseline['fingerprint'], accept_missing=True)
     collector.changed = True
     monthly.check(baseline['id'])
+    weekly = Jobs(store, power=lambda: 'battery')
+    weekly.configure([source])
+    weekly.run()
     Policy(store).control('maintenance_mode', True)
     with DashboardServer(store, port=18765, token='fixture-session') as server:
         server.serve_forever()

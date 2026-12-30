@@ -291,3 +291,52 @@ application installation and baseline review; instantiate the timer with the
 baseline UUID. They are not enabled by this implementation. Baseline comparison
 honors emergency stop. Reports retain the normal 30-day retention; accepted
 baselines persist until a future explicit baseline-management operation.
+
+### Weekly scans and eligible catch-up (Linux)
+
+The weekly scheduler keeps its due date in SQLite, independently of timer
+activation. Configure the intended read-only scope explicitly:
+
+```sh
+koios-sentinel jobs configure-weekly /       # broad local filesystem scope
+koios-sentinel jobs status
+koios-sentinel jobs run
+koios-sentinel jobs disable-weekly
+```
+
+Configuration makes the first run due immediately; `jobs run` performs it only
+when eligible. After an attempt cycle, the next run is due Monday at 00:00 UTC.
+Missed weeks coalesce into one current scan. Battery operation, unknown power,
+high load, memory pressure, stop/maintenance mode, or another active scanner
+leave the job due. Failed scans retry once and use the existing failure alert;
+incomplete coverage remains visible. Repeated timer activations do not repeat a
+finished weekly run.
+
+Eligibility requires an online system power supply reported by Linux sysfs,
+one-minute load no greater than 75% of available CPU count, and available memory
+of at least 512 MiB and 10% of total memory. Unknown evidence defers the scan;
+there is no automatic “assume plugged in” fallback. The worker checks eligibility
+during enumeration and about once per second during scanning. It cancels safely
+on stop, schedule disablement, battery/load changes or changed mount exclusions,
+preserves partial findings, and leaves cancelled work due for the next eligible
+activation. Reads blocked inside the kernel and the bounded scanner version
+probe can delay a cancellation check.
+
+Broad scans exclude `/proc`, `/sys`, `/dev`, `/run`, the private state directory,
+and remote, pseudo or unrecognized mounted filesystems. The supported local
+filesystem list is explicit in `jobs.py`; tmpfs and unknown FUSE mounts are
+excluded. Excluded/unreadable paths count as coverage gaps, never as clean scan
+results. Mount evidence is checked repeatedly, but the filesystem is not a
+frozen snapshot. Interrupted read-only scans restart from the configured scope;
+they do not claim to resume at an exact file offset.
+
+After installing the application, the optional `koios-sentinel-jobs.service`
+and `.timer` templates recheck due work every 15 minutes with persistent catch-up
+and CPU/memory/I/O limits. They are not enabled automatically by configuration.
+The service owns the scanner process group; SIGTERM requests cancellation.
+A process lock serializes workers with manual/daily scans. On the next worker
+activation, a released lock permits a stale running record to be marked
+interrupted; a live worker's record is never reclaimed merely due to age.
+The dashboard shows due dates and deferral reasons. Ordinary CLI/daily scans also
+observe emergency stop and maintenance mode during scanning. No update or repair
+authority is granted by enabling this observation schedule.

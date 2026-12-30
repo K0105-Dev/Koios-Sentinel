@@ -13,7 +13,7 @@ Source: the owner's Koios Sentinel implementation plan, dated 29 December 2026. 
 
 ## Validation (latest checks: 30 December 2026 local time)
 
-- Seventy-three Python tests and seven Chromium browser tests passed, including timeout findings, privacy, stop/retry and retention behavior.
+- Eighty-eight Python tests and eight Chromium browser tests passed, including timeout findings, privacy, stop/retry and retention behavior.
 - Actual ClamAV 1.4.7 scanned a benign text file and an empty file: completed, 2/2 files, no findings, signature age approximately 21 hours.
 - Real unreadable-file check passed: incomplete coverage, one scanned file and one skipped file. Missing-scanner check passed: failed, no files claimed scanned.
 - Editable package installation and CLI entry point are checked locally.
@@ -77,6 +77,15 @@ Source: the owner's Koios Sentinel implementation plan, dated 29 December 2026. 
 - Dashboard coverage and drift display; optional monthly persistent timer templates, not enabled. Accepted baselines survive report retention; unaccepted drafts expire and are pruned.
 - Ten additional Python tests and one browser test passed. A real read-only host snapshot produced incomplete coverage: four partial checks and unavailable firewall evidence. No host baseline was accepted and no report was uploaded. Monthly timer templates validate with the checkout executable; actual monthly activation/catch-up remains a rollout check.
 
+## Implemented: eligible weekly observation jobs
+
+- Durable due dates, missed-week coalescing, AC/load/memory gates and persistent deferral reasons; opt-in weekly scope configuration and 15-minute systemd eligibility timer templates.
+- Broad local-filesystem scope with explicit remote/pseudo/unknown mount exclusions and honest coverage gaps. Runtime eligibility/mount checks cancel scans, preserve partial findings and keep work due.
+- Shared process locks prevent overlap with manual/daily scans. Worker death is reconciled only after acquiring the worker lock. Failed scans retry once; cancellation does not produce a false failed-retry alert.
+- Dashboard due/deferred state; SIGTERM cancellation for the scheduled worker and emergency-stop/maintenance checks during ordinary scans.
+- Fifteen added Python tests cover eligibility, catch-up, interruption, process termination, exclusions, failed retry and active CLI emergency stop. A real scheduled ClamAV run on a benign local-disk file completed with 1/1 checked and no findings; repeat invocation was not due. A runtime-mount fixture was correctly excluded as incomplete coverage. Scheduler service/timer templates validate with the checkout executable.
+- No live broad scan schedule was enabled. Real suspend/reboot catch-up, battery unplug/replug, resource use during a full-filesystem scan and seven-day observation remain rollout gates. This is not the independent stalled-job watchdog or a complete hardware-health monitor.
+
 ## Owner completion notification
 
 The owner requested an audible alarm when the entire project is finished and verified. A local `koios-completion.path` unit is active, watching `~/.local/state/koios-sentinel/completion.ready`. Its helper sends a desktop notification and plays the system alarm, then records results in `completion-signal.json`. No readiness marker has been created and no alarm has been triggered. Create that marker only after the full completion audit passes; intermediate commits do not count as completion.
@@ -88,7 +97,7 @@ The owner requested an audible alarm when the entire project is finished and ver
 - [ ] Verify a missed activation catches up after a real manager restart.
 - [ ] Verify notifications for findings and repeated scan failures.
 - [ ] Verify live Codex response and isolation boundaries, then offline-to-online review recovery through the real provider.
-- [ ] Validate weekly AC-only broad scans and eligible-job deferral.
+- [ ] Validate live weekly AC-only broad scans, battery transitions and eligible-job deferral; implementation and isolated/real-small-scope checks are complete.
 
 ## Remaining implementation
 

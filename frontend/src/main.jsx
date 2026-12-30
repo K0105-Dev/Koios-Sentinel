@@ -42,8 +42,8 @@ function App() {
   async function refresh() {
     setLoading(true);
     try {
-      const [status, reports, reviews, audit, holds, alerts] = await Promise.all(['status','reports','reviews','audit','holds','alerts'].map(path => api(path)));
-      setData({status, reports, reviews, audit, holds, alerts}); setError('');
+      const [status, reports, reviews, audit, holds, alerts, jobs] = await Promise.all(['status','reports','reviews','audit','holds','alerts','jobs'].map(path => api(path)));
+      setData({status, reports, reviews, audit, holds, alerts, jobs}); setError('');
     } catch (e) { setError(e.message); }
     finally { setLoading(false); }
   }
@@ -74,6 +74,9 @@ function App() {
         <div><span>URGENT REPORTS</span><strong className={urgent ? 'danger-text' : ''}>{urgent}</strong><small>Among the latest 100 reports</small></div>
         <div><span>AWAITING REVIEW</span><strong>{pending}</strong><small>{data?.status.cloud_review_enabled ? 'Pending or waiting to retry' : 'Stored locally until configured'}</small></div>
       </section>
+      {data?.jobs.jobs.length > 0 && <section className="panel" aria-label="Scheduled scans"><div className="panel-heading"><h2>Scheduled scans</h2><span>Local observation</span></div>
+        {data.jobs.jobs.map(job => <div className="queue-row" key={job.name}><div><strong>Weekly filesystem scan</strong><p>{job.enabled ? 'Due: ' + date(job.next_due) : 'Schedule disabled'}{job.reason && ' · ' + job.reason.replaceAll('_', ' ')}</p><small>Runs on verified external power with load and memory checks. Deferred work remains due.</small></div><Badge value={job.enabled ? job.state : 'disabled'}/></div>)}
+      </section>}
       {data?.alerts.length > 0 && <section className="panel" aria-label="Active alerts"><div className="panel-heading"><h2>Alerts</h2><span>{data.alerts.length} to review</span></div>
         {data.alerts.map(alert => <div className="queue-row" key={alert.id}><div><strong>{({urgent_finding:'Urgent finding', rootcheck:'Rootcheck evidence', scan_failed:'Scan failed after retry', monthly_review:'Monthly review ready'})[alert.kind] || 'Report needs review'}</strong><p>{alert.state === 'snoozed' ? 'Reminder after ' + date(alert.due_at) : alert.last_error ? 'Desktop delivery: ' + alert.last_error.replaceAll('_', ' ') : 'Review the local evidence before taking action.'}</p></div>
           <Badge value={alert.state}/><div className="alert-actions"><button onClick={async () => {if(await inspect(alert.report_id)) await chooseAlert(alert.id, 'details');}}>View details</button><button onClick={() => chooseAlert(alert.id, 'snooze')}>Remind me later</button><button onClick={() => chooseAlert(alert.id, 'dismiss')}>Dismiss</button></div></div>)}

@@ -1,6 +1,7 @@
 """Read-only ClamAV adapter. Coverage and detections are independent facts."""
 from datetime import datetime, timezone
 import os
+import signal
 from pathlib import Path
 import stat
 import subprocess
@@ -13,10 +14,54 @@ def utcnow():
     return datetime.now(timezone.utc).isoformat()
 
 
-def inventory(scopes):
+class ScanDeferred(Exception):
+    """A read-only scan stopped at a safe point; no clean result is implied."""
+
+
+def run_scanner(argv, output, timeout, env, stop_reason):
+    with subprocess.Popen(argv, stdout=output, stderr=subprocess.STDOUT,
+                          env=env, start_new_session=True) as process:
+        deadline = time.monotonic() + timeout
+        try:
+            while True:
+                reason = stop_reason() if stop_reason else None
+                if reason:
+                    raise ScanDeferred(reason)
+                remaining = deadline - time.monotonic()
+                if remaining <= 0:
+                    raise subprocess.TimeoutExpired(argv, timeout)
+                try:
+                    return process.wait(timeout=min(1, remaining))
+                except subprocess.TimeoutExpired:
+                    pass
+        finally:
+            if process.poll() is None:
+                try:
+                    os.killpg(process.pid, signal.SIGTERM)
+                except ProcessLookupError:
+                    pass
+                try:
+                    process.wait(timeout=3)
+                except subprocess.TimeoutExpired:
+                    try:
+                        os.killpg(process.pid, signal.SIGKILL)
+                    except ProcessLookupError:
+                        pass
+                    process.wait()
+
+
+def inventory(scopes, excluded_roots=(), stop_reason=None):
     files, skipped = set(), []
 
+    excluded = frozenset(Path(root) for root in excluded_roots)
+
     def visit(path):
+        reason = stop_reason() if stop_reason else None
+        if reason:
+            raise ScanDeferred(reason)
+        if path in excluded or (excluded and not excluded.isdisjoint(path.parents)):
+            skipped.append({'path': str(path), 'reason': 'Excluded mount or runtime scope'})
+            return
         try:
             mode = path.lstat().st_mode
             if stat.S_ISLNK(mode):
@@ -47,7 +92,7 @@ def inventory(scopes):
     return sorted(files), skipped
 
 
-def scan(scopes, scanner='clamscan', timeout=3600):
+def scan(scopes, scanner='clamscan', timeout=3600, *, excluded_roots=(), stop_reason=None):
     scopes = list(dict.fromkeys(os.path.abspath(os.path.expanduser(p)) for p in scopes))
     report = {"schema_version": 1, "id": str(uuid.uuid4()), "event_type": "scan",
               "started_at": utcnow(), "scope": scopes, "status": "failed",
@@ -55,10 +100,11 @@ def scan(scopes, scanner='clamscan', timeout=3600):
               "files_discovered": 0, "files_scanned": 0, "skipped": [],
               "findings": [], "errors": [], "exit_code": None}
     start = time.monotonic()
-    files, report['skipped'] = inventory(scopes)
-    report['files_discovered'] = len(files)
+    files = []
     env = dict(os.environ, LC_ALL='C')
     try:
+        files, report['skipped'] = inventory(scopes, excluded_roots, stop_reason)
+        report['files_discovered'] = len(files)
         version = subprocess.run([scanner, '--version'], capture_output=True, text=True,
                                  timeout=min(timeout, 30), env=env, check=False)
         if version.returncode != 0:
@@ -72,20 +118,24 @@ def scan(scopes, scanner='clamscan', timeout=3600):
                 report['signature'].update(age_hours=round(age, 2), stale=age > 48)
         except (IndexError, ValueError):
             pass
+        reason = stop_reason() if stop_reason else None
+        if reason:
+            raise ScanDeferred(reason)
         if files:
             with tempfile.TemporaryDirectory(prefix='koios-scan-') as temp:
                 listing = Path(temp) / 'files'
                 listing.write_text(''.join(f'{path}\n' for path in files), encoding='utf-8')
                 with (Path(temp) / 'output').open('w+', encoding='utf-8', errors='replace') as output:
                     try:
-                        result = subprocess.run(
+                        report['exit_code'] = run_scanner(
                             [scanner, '--stdout', '--no-summary', '--verbose',
                              '--follow-dir-symlinks=0', '--follow-file-symlinks=0',
                              '--alert-exceeds-max=yes', '--alert-encrypted=yes',
                              '--file-list=' + str(listing)],
-                            stdout=output, stderr=subprocess.STDOUT, timeout=timeout,
-                            env=env, check=False)
-                        report['exit_code'] = result.returncode
+                            output, timeout, env, stop_reason)
+                    except ScanDeferred as exc:
+                        report['deferred_reason'] = str(exc)
+                        report['errors'].append('Scan deferred: ' + str(exc))
                     except subprocess.TimeoutExpired:
                         report['errors'].append(f'Scanner timed out after {timeout} seconds')
                     finally:
@@ -101,6 +151,10 @@ def scan(scopes, scanner='clamscan', timeout=3600):
             report['status'] = 'incomplete'
         else:
             report['status'] = 'completed'
+    except ScanDeferred as exc:
+        report['deferred_reason'] = str(exc)
+        report['errors'].append('Scan deferred before scanning: ' + str(exc))
+        report['skipped'].extend({'path': p, 'reason': 'enumeration stopped; coverage unknown'} for p in scopes)
     except (OSError, subprocess.TimeoutExpired, RuntimeError) as exc:
         report['errors'].append(str(exc))
         skipped_paths = {item['path'] for item in report['skipped']}

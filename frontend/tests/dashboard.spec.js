@@ -91,3 +91,12 @@ test('monthly comparisons show drift alongside missing evidence', async ({page})
   await expect(page.getByRole('heading', {name:'Coverage gaps (5)'})).toBeVisible();
   await expect(page.getByRole('region', {name:'Configuration evidence'}).getByText('partial', {exact:true})).toHaveCount(5);
 });
+
+test('pending weekly scans explain battery deferral', async ({page}) => {
+  await page.goto('/#token=fixture-session');
+  const jobs = page.getByRole('region', {name:'Scheduled scans'});
+  await expect(jobs).toContainText('Weekly filesystem scan');
+  await expect(jobs).toContainText('battery');
+  await expect(jobs).toContainText('deferred');
+  await expect(jobs).toContainText('Deferred work remains due.');
+});

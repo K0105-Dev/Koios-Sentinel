@@ -20,7 +20,7 @@ def enqueue(db, report_id, kind):
 def enqueue_report(db, report):
     if report['severity'] == 'urgent':
         enqueue(db, report['id'], 'rootcheck' if report.get('rootkit_indicator_count', 0) else 'urgent_finding')
-    elif report['event_type'] == 'scan' and report['status'] == 'failed' and report.get('attempt', 1) >= 2:
+    elif report['event_type'] == 'scan' and report['status'] == 'failed' and report.get('attempt', 1) >= 2 and not report.get('deferred_reason'):
         enqueue(db, report['id'], 'scan_failed')
 
 

@@ -4,12 +4,15 @@ import fcntl
 from importlib.metadata import PackageNotFoundError, version
 import json
 import os
+import signal
 import sqlite3
 from pathlib import Path
 import sys
+import time
 
 from .alerts import Alerts
 from .integrity import Integrity
+from .jobs import Jobs
 from .policy import Action, Policy
 from .review import ReviewError, ReviewQueue
 from .scanner import scan
@@ -120,6 +123,12 @@ def main(argv=None):
     acceptance.add_argument('id')
     acceptance.add_argument('fingerprint')
     acceptance.add_argument('--accept-missing-evidence', action='store_true')
+    jobs = commands.add_parser('jobs', help='durable weekly scans with AC and resource gates')
+    job_commands = jobs.add_subparsers(dest='job_command', required=True)
+    configure = job_commands.add_parser('configure-weekly', help='enable a due weekly scan for explicit scope (default: local filesystem)')
+    configure.add_argument('folders', nargs='*', default=['/'])
+    for name in ('status', 'run', 'disable-weekly'):
+        job_commands.add_parser(name)
     args = parser.parse_args(argv)
     if args.command in ('dashboard', 'desktop') and args.port > 65535:
         parser.error('port must be between 1 and 65535')
@@ -127,6 +136,25 @@ def main(argv=None):
     try:
         store = Store(args.state_dir)
         policy = Policy(store)
+        if args.command == 'jobs':
+            scheduler = Jobs(store)
+            if args.job_command == 'configure-weekly':
+                result = scheduler.configure(args.folders)
+            elif args.job_command == 'disable-weekly':
+                result = scheduler.disable()
+            elif args.job_command == 'status':
+                result = scheduler.status()
+            else:
+                def cancel_job(signum, frame):
+                    scheduler.cancel_requested = True
+                previous = {sig: signal.signal(sig, cancel_job) for sig in (signal.SIGINT, signal.SIGTERM)}
+                try:
+                    result = scheduler.run()
+                finally:
+                    for sig, handler in previous.items():
+                        signal.signal(sig, handler)
+            print(json.dumps(result, indent=2))
+            return 3 if result.get('state') == 'deferred' else 2 if result.get('state') in ('incomplete', 'failed') else 0
         if args.command == 'system':
             collector = SystemReview(store)
             if args.system_command in ('collect', 'capture', 'accept', 'check') and store.setting('emergency_stop', False):
@@ -244,14 +272,24 @@ def main(argv=None):
                     print('Scanning is paused by emergency stop or maintenance mode.', file=sys.stderr)
                     return 3
                 result = None
+                next_control_check = 0
+                def scan_stop_reason():
+                    nonlocal next_control_check
+                    if time.monotonic() < next_control_check:
+                        return None
+                    next_control_check = time.monotonic() + 1
+                    for control in ('emergency_stop', 'maintenance_mode'):
+                        if store.setting(control, False):
+                            return control
+                    return None
                 for attempt in range(2 if args.retry else 1):
                     if store.setting('emergency_stop', False) or store.setting('maintenance_mode', False):
                         break
-                    result = scan(args.folders, args.scanner, args.timeout)
+                    result = scan(args.folders, args.scanner, args.timeout, stop_reason=scan_stop_reason)
                     result['attempt'] = attempt + 1
                     store.save(result)
                     print(json.dumps(result, indent=2))
-                    if result['status'] != 'failed':
+                    if result.get('deferred_reason') or result['status'] != 'failed':
                         break
                 store.prune()
                 policy.prune()
@@ -268,7 +306,7 @@ def main(argv=None):
             print(json.dumps(redacted(result) if args.redacted else result, indent=2))
         elif args.command in ('stop', 'resume'):
             policy.control('emergency_stop', args.command == 'stop')
-            print('Emergency stop active; active scans may finish.' if args.command == 'stop' else 'Observation resumed.')
+            print('Emergency stop active; scans halt at their next safe check.' if args.command == 'stop' else 'Observation resumed.')
         elif args.command == 'status':
             print(json.dumps({'mode': 'observation', 'emergency_stop': store.setting('emergency_stop', False),
                               'maintenance_mode': store.setting('maintenance_mode', False),

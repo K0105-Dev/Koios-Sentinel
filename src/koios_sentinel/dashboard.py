@@ -7,6 +7,7 @@ import secrets
 from urllib.parse import unquote, urlsplit
 
 from .alerts import Alerts
+from .jobs import Jobs
 from .policy import Policy
 from .review import ReviewQueue
 from .store import redacted
@@ -20,6 +21,7 @@ class DashboardServer(ThreadingHTTPServer):
         self.policy = Policy(store)
         self.reviews = ReviewQueue(store)
         self.alerts = Alerts(store)
+        self.jobs = Jobs(store)
         self.token = token or secrets.token_urlsafe(32)
         self.web_root = Path(web_root) if web_root else Path(__file__).parent / 'web'
         super().__init__(('127.0.0.1', port), Handler)
@@ -90,6 +92,8 @@ class Handler(BaseHTTPRequestHandler):
             elif path.startswith('/api/reports/'):
                 report = store.get(path.removeprefix('/api/reports/'))
                 self.send_body(200 if report else 404, report or {'error': 'Report not found'})
+            elif path == '/api/jobs':
+                self.send_body(200, self.server.jobs.status())
             elif path == '/api/alerts':
                 self.send_body(200, self.server.alerts.items())
             elif path == '/api/holds':

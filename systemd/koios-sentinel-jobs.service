@@ -1,0 +1,24 @@
+[Unit]
+Description=Koios Sentinel eligible scheduled observations
+
+[Service]
+Type=oneshot
+Environment=XDG_STATE_HOME=%h/.local/state
+Environment=TMPDIR=%t/koios-jobs
+RuntimeDirectory=koios-jobs
+RuntimeDirectoryMode=0700
+ExecStart=%h/.local/share/koios-sentinel/venv/bin/koios-sentinel jobs run
+UMask=0077
+NoNewPrivileges=yes
+ProtectSystem=strict
+ReadWritePaths=%h/.local/state/koios-sentinel %t/koios-jobs
+Nice=15
+IOSchedulingClass=idle
+CPUQuota=20%
+MemoryMax=1G
+TimeoutStartSec=9h
+TimeoutStopSec=45s
+KillMode=control-group
+SuccessExitStatus=1 2 3
+StandardOutput=null
+StandardError=journal
