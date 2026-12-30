@@ -107,6 +107,7 @@ def main(argv=None):
     release.add_argument('id')
     release.add_argument('--reason', required=True)
     desktop = commands.add_parser('desktop', help='run dashboard and interactive desktop alerts')
+    desktop.add_argument('--tray', action='store_true', help='show GTK 3 tray controls')
     desktop.add_argument('--port', type=positive, default=8765)
     alerts = commands.add_parser('alerts', help='list or acknowledge local alerts')
     alert_commands = alerts.add_subparsers(dest='alert_command', required=True)
@@ -202,7 +203,7 @@ def main(argv=None):
             return 0
         if args.command == 'desktop':
             from .desktop import run_desktop
-            run_desktop(store, args.port)
+            run_desktop(store, args.port, args.tray)
             return 0
         if args.command == 'alerts':
             alerts = Alerts(store)

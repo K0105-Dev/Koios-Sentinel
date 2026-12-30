@@ -6,7 +6,7 @@ PartOf=graphical-session.target
 [Service]
 Type=simple
 Environment=XDG_STATE_HOME=%h/.local/state
-ExecStart=%h/.local/share/koios-sentinel/venv/bin/koios-sentinel desktop
+ExecStart=%h/.local/share/koios-sentinel/venv/bin/koios-sentinel desktop --tray
 UMask=0077
 NoNewPrivileges=yes
 Nice=10

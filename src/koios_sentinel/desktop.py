@@ -4,13 +4,14 @@ import time
 from urllib.parse import quote
 import webbrowser
 
+from .tray import tray
 from .alerts import Alerts
 from .dashboard import DashboardServer
 
 
-def run_desktop(store, port=8765):
+def run_desktop(store, port=8765, with_tray=False):
     alerts = Alerts(store)
-    with DashboardServer(store, port) as server:
+    with DashboardServer(store, port) as server, tray(server, with_tray):
         thread = Thread(target=server.serve_forever, daemon=True)
         thread.start()
         print('Local dashboard: ' + server.launch_url, flush=True)

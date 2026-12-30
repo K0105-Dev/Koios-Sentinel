@@ -153,3 +153,14 @@ show sensor thresholds, median changes, battery capacity, SMART evidence and
 sortable application usage. Unavailable counters are distinct from zero.
 All ten Chromium tests passed, including inventory filtering and mobile health
 coverage. The dashboard remains read-only for packages and device settings.
+
+## XFCE pilot tray
+
+Installed and started the user desktop service with an XFCE login autostart entry.
+The running GTK helper reported an embedded icon. The loopback status endpoint
+rejected unauthenticated access with HTTP 401. All 103 Python tests passed,
+including GTK menu actions on Xvfb and persisted policy controls. A separate
+virtual display check opened the native popup. No live stop or resume action
+was issued against the running pilot. Login restart and user interaction still
+need verification. GTK 3 StatusIcon is deprecated and requires a compatible
+notification area. Wayland support remains unverified.

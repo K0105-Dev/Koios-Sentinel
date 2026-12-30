@@ -1,0 +1,8 @@
+[Desktop Entry]
+Type=Application
+Name=Koios Sentinel
+Comment=Start local alerts and tray controls for this session
+Exec=systemctl --user start koios-sentinel-desktop.service
+Icon=security-high
+Terminal=false
+OnlyShowIn=XFCE;

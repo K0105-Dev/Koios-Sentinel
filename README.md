@@ -353,3 +353,16 @@ gaps. No repository refresh, update installation or restart is performed.
 The user inventory timer runs at 09:00 local time with up to 15 minutes of jitter
 and persistent catch-up. Stop and maintenance controls pause collection. Exit
 codes 1, 2 and 3 indicate partial coverage, failure and paused collection.
+
+### XFCE desktop controls
+
+Click the Koios Sentinel shield in the X11 notification area to open the
+authenticated local dashboard. Right-click for the active alert count,
+maintenance mode and emergency stop or resume. Stopping cancels pending
+action requests. Resuming observation leaves maintenance mode as configured.
+
+The installed user service runs `koios-sentinel desktop --tray`. On XFCE,
+install `systemd/koios-sentinel.desktop` in `~/.config/autostart/` and the
+matching service in `~/.config/systemd/user/`. The tray helper requires
+GTK 3 and PyGObject for /usr/bin/python3. The dashboard and notification loop
+can also run without the tray using `desktop` on its own.
