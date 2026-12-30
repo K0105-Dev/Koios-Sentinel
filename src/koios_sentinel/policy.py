@@ -1,0 +1,180 @@
+"""Exact-action approval records. No host mutation or OS authentication executor.
+
+Caller-supplied labels never lower the minimum rule for a supported operation.
+"""
+from dataclasses import asdict, dataclass
+from datetime import datetime, timedelta, timezone
+import hashlib
+import json
+import sqlite3
+import uuid
+
+from .scanner import utcnow
+
+
+OBSERVE = frozenset({'scan', 'inventory', 'diagnose', 'health_check'})
+ROUTINE = frozenset({'reconnect_idle_client', 'install_update'})
+RESTRICTED = frozenset({'quarantine', 'restore', 'refresh_definitions', 'restart_app'})
+ADMIN = frozenset({'firewall_rule', 'protected_setting'})
+SUPPORTED = OBSERVE | ROUTINE | RESTRICTED | ADMIN
+LEVELS = ('autonomous', 'routine', 'restricted', 'administrative')
+
+
+@dataclass(frozen=True)
+class Action:
+    operation: str
+    target: str
+    parameters: dict
+    reason: str
+    requires_elevation: bool = False
+    update_class: str = 'unclassified'
+    disruptive: bool = False
+    reversible: bool = False
+
+    def __post_init__(self):
+        if self.operation not in SUPPORTED:
+            raise ValueError('Unsupported operation')
+        if not isinstance(self.target, str) or not self.target.strip():
+            raise ValueError('An exact target is required')
+        if not isinstance(self.reason, str) or not self.reason.strip():
+            raise ValueError('A reason is required')
+        if not isinstance(self.parameters, dict):
+            raise ValueError('Parameters must be an object')
+        for name in ('requires_elevation', 'disruptive', 'reversible'):
+            if type(getattr(self, name)) is not bool:
+                raise ValueError(f'{name} must be a boolean')
+        if self.update_class not in ('nonsecurity', 'security', 'mixed', 'unclassified'):
+            raise ValueError('Unknown update classification')
+        # Reject NaN/Infinity and values that cannot be represented in stored previews.
+        json.dumps(asdict(self), allow_nan=False)
+
+    def canonical(self):
+        return json.dumps(asdict(self), sort_keys=True, separators=(',', ':'), allow_nan=False)
+
+    def fingerprint(self):
+        return hashlib.sha256(self.canonical().encode()).hexdigest()
+
+
+def classify(action):
+    level = 0
+    reasons = []
+    if action.operation in ROUTINE:
+        level = 1
+        reasons.append('Named routine operation requires an enabled owner policy')
+    if action.operation in RESTRICTED or action.disruptive:
+        level = max(level, 2)
+        reasons.append('Explicit owner decision required')
+    if action.operation == 'install_update' and action.update_class != 'nonsecurity':
+        level = max(level, 2)
+        reasons.append('Security, mixed and unclassified updates require review')
+    if action.operation not in OBSERVE and not action.reversible:
+        level = max(level, 2)
+        reasons.append('No verified recovery plan: explicit review required')
+    if action.operation in ADMIN or action.requires_elevation:
+        level = 3
+        reasons.append('Fresh OS authentication required for this exact action')
+    return {'level': LEVELS[level], 'reasons': reasons}
+
+
+class Policy:
+    def __init__(self, store):
+        self.store = store
+        with store.connect() as db:
+            db.executescript('''
+                CREATE TABLE IF NOT EXISTS action_requests (
+                    id TEXT PRIMARY KEY, created_at TEXT NOT NULL, expires_at TEXT NOT NULL,
+                    fingerprint TEXT NOT NULL, action TEXT NOT NULL, level TEXT NOT NULL,
+                    state TEXT NOT NULL, decided_at TEXT);
+                CREATE TABLE IF NOT EXISTS audit (
+                    sequence INTEGER PRIMARY KEY AUTOINCREMENT,
+                    time TEXT NOT NULL, event TEXT NOT NULL,
+                    request_id TEXT, details TEXT NOT NULL);
+            ''')
+
+    @staticmethod
+    def _audit(db, event, request_id=None, details=None):
+        db.execute('INSERT INTO audit (time, event, request_id, details) VALUES (?, ?, ?, ?)',
+                   (utcnow(), event, request_id, json.dumps(details or {})))
+
+    def preview(self, action):
+        decision = classify(action)
+        holds = []
+        if action.operation not in OBSERVE:
+            if self.store.setting('observation_mode', True):
+                holds.append('Observation mode blocks changes')
+            if self.store.setting('maintenance_mode', False):
+                holds.append('Maintenance mode blocks changes')
+        if self.store.setting('emergency_stop', False):
+            holds.append('Emergency stop blocks new work')
+        # This milestone deliberately has no live mutation adapters.
+        if action.operation not in OBSERVE:
+            holds.append('No live action executor is installed')
+        return {**decision, 'action': asdict(action), 'fingerprint': action.fingerprint(),
+                'holds': holds, 'executable': False}
+
+    def request(self, action, ttl_seconds=300):
+        if type(ttl_seconds) is not int or not 1 <= ttl_seconds <= 900:
+            raise ValueError('Approval expiry must be between 1 and 900 seconds')
+        now = datetime.now(timezone.utc)
+        request_id = str(uuid.uuid4())
+        preview = self.preview(action)
+        with self.store.connect() as db:
+            db.execute('INSERT INTO action_requests VALUES (?, ?, ?, ?, ?, ?, ?, NULL)',
+                       (request_id, now.isoformat(), (now + timedelta(seconds=ttl_seconds)).isoformat(),
+                        action.fingerprint(), action.canonical(), preview['level'], 'pending'))
+            self._audit(db, 'action_proposed', request_id, preview)
+        return self.get(request_id)
+
+    def get(self, request_id):
+        with self.store.connect() as db:
+            db.row_factory = sqlite3.Row
+            row = db.execute('SELECT * FROM action_requests WHERE id = ?', (request_id,)).fetchone()
+        if row is None:
+            raise ValueError('Action request not found')
+        result = dict(row)
+        result['action'] = json.loads(result['action'])
+        result['expired'] = result['expires_at'] <= utcnow()
+        return result
+
+    def decide(self, request_id, fingerprint, approve):
+        """Record a decision for the displayed preview, never an execution grant."""
+        if type(approve) is not bool:
+            raise ValueError('An explicit approve/deny decision is required')
+        with self.store.connect() as db:
+            db.execute('BEGIN IMMEDIATE')
+            row = db.execute('SELECT fingerprint, expires_at, state FROM action_requests WHERE id = ?',
+                             (request_id,)).fetchone()
+            if row is None:
+                raise ValueError('Action request not found')
+            if row[0] != fingerprint:
+                raise ValueError('Action details changed; a new preview is required')
+            if row[2] != 'pending':
+                raise ValueError('This request already has a decision')
+            now = utcnow()
+            state = 'expired' if row[1] <= now else 'approved' if approve else 'denied'
+            db.execute('UPDATE action_requests SET state = ?, decided_at = ? WHERE id = ?',
+                       (state, now, request_id))
+            self._audit(db, 'action_' + state, request_id)
+        return self.get(request_id)
+
+    def control(self, name, enabled):
+        if name not in ('emergency_stop', 'maintenance_mode') or type(enabled) is not bool:
+            raise ValueError('Unsupported control')
+        with self.store.connect() as db:
+            db.execute('BEGIN IMMEDIATE')
+            db.execute('INSERT OR REPLACE INTO settings VALUES (?, ?)', (name, json.dumps(enabled)))
+            if name == 'emergency_stop' and enabled:
+                db.execute("UPDATE action_requests SET state = 'cancelled', decided_at = ? WHERE state IN ('pending', 'approved')", (utcnow(),))
+            self._audit(db, name, details={'enabled': enabled})
+
+    def history(self, limit=100):
+        with self.store.connect() as db:
+            db.row_factory = sqlite3.Row
+            return [dict(row) | {'details': json.loads(row['details'])} for row in db.execute(
+                'SELECT * FROM audit ORDER BY sequence DESC LIMIT ?', (limit,))]
+
+    def prune(self, days=30):
+        cutoff = (datetime.now(timezone.utc) - timedelta(days=days)).isoformat()
+        with self.store.connect() as db:
+            db.execute('DELETE FROM action_requests WHERE created_at < ?', (cutoff,))
+            db.execute('DELETE FROM audit WHERE time < ?', (cutoff,))

@@ -69,3 +69,23 @@ systemd-analyze --user verify systemd/koios-sentinel.service systemd/koios-senti
 Unit validation expects the documented installation path to exist. Tests cover complete, incomplete and failed scans, detection/limit parsing, timeout evidence, redaction, retention, stop persistence and one retry. The fixtures use a fake scanner; the real ClamAV smoke-test results and uncompleted rollout gates are in [docs/PROGRESS.md](docs/PROGRESS.md).
 
 The broader roadmap includes rootkit/file integrity monitoring, a local dashboard, opt-in cloud review, policy-bound approvals and recovery, hardware/diagnostic monitoring, and Windows packaging. See [docs/PROGRESS.md](docs/PROGRESS.md). This repository does not yet implement or claim those capabilities.
+
+## Action previews and audit
+
+`preview action.json` classifies a supported proposed action using the strictest matching rule. `preview action.json --request` stores a five-minute review request. `decide REQUEST_ID FINGERPRINT approve` (or `deny`) records one decision for that exact preview. These commands do **not** execute an action or provide OS authentication. Repeated requests need separate decisions, and changed or expired previews cannot be approved.
+
+An example input:
+
+```json
+{
+  "operation": "install_update",
+  "target": "example-app@2",
+  "parameters": {"version": "2"},
+  "reason": "Preview available update",
+  "requires_elevation": false,
+  "update_class": "unclassified",
+  "reversible": false
+}
+```
+
+Security, mixed and unclassified updates require restricted review. Elevation and firewall/protected-setting operations always require the administrative rule. Future adapters must independently establish update classification, elevation and recovery facts; this preview input is not trusted execution evidence. `audit` shows local proposals and decisions. `maintenance on` pauses new nonessential scans while existing reports remain available; `maintenance off` restores normal scheduling. Emergency stop cancels pending/approved requests, and resuming does not revive their approval.

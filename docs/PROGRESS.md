@@ -13,11 +13,19 @@ Source: the owner's Koios Sentinel implementation plan, dated 29 December 2026. 
 
 ## Validation on 29 December 2026 (local time)
 
-- Ten automated tests passed, including timeout findings, privacy, stop/retry and retention behavior.
+- Sixteen automated tests passed, including timeout findings, privacy, stop/retry and retention behavior.
 - Actual ClamAV 1.4.7 scanned a benign text file and an empty file: completed, 2/2 files, no findings, signature age approximately 21 hours.
 - Real unreadable-file check passed: incomplete coverage, one scanned file and one skipped file. Missing-scanner check passed: failed, no files claimed scanned.
 - Editable package installation and CLI entry point are checked locally.
 - Timer templates are validated with systemd-analyze using the checkout executable path; production installation and timer activation are separate operations.
+
+## Implemented: action review foundation
+
+- Strictest-rule classification for a fixed set of operations; unknown commands rejected.
+- Exact preview fingerprints, expiring requests, separate approve/deny records and local audit history.
+- Changed/expired/repeated decisions rejected; emergency stop cancels outstanding requests.
+- Persistent maintenance mode and 30-day audit/request pruning.
+- No execution grant, elevated helper or maintenance adapter is implemented. Approval records alone cannot change the host.
 
 ## Required observation evidence (not yet completed)
 
@@ -29,7 +37,7 @@ Source: the owner's Koios Sentinel implementation plan, dated 29 December 2026. 
 
 ## Remaining implementation
 
-1. Shared policy and audit engine: strictest rule, exact-action approvals, expiry and changed-request rejection; no reuse of consent. No privileged executor until fresh OS authentication and interruption handling are validated.
+1. Extend the policy/audit foundation with adapter-verified facts, atomic single-use execution grants and crash reconciliation. No privileged executor until fresh OS authentication and interruption handling are validated.
 2. Rootkit/file-integrity adapter and trusted-environment review guidance; test manager integration for Wazuh.
 3. Local dashboard/tray and interactive alerts; offline history and review queue; owner-configured cloud reviewer with allowlisted exports and validated response schema.
 4. Read-only inventory, health and diagnostics; incident grouping across apps; monthly baseline comparison and missing-evidence reporting.

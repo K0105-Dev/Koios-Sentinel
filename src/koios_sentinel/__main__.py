@@ -7,6 +7,7 @@ import os
 from pathlib import Path
 import sys
 
+from .policy import Action, Policy
 from .scanner import scan
 from .store import Store, redacted
 
@@ -41,10 +42,21 @@ def main(argv=None):
     commands.add_parser('stop', help='persistently stop new background work')
     commands.add_parser('resume', help='resume observation')
     commands.add_parser('prune', help='delete local reports older than 30 days')
+    maintenance = commands.add_parser('maintenance', help='pause/resume nonessential work')
+    maintenance.add_argument('mode', choices=('on', 'off'))
+    preview = commands.add_parser('preview', help='preview a proposed action JSON file; never executes it')
+    preview.add_argument('file', type=Path)
+    preview.add_argument('--request', action='store_true', help='record an expiring review request')
+    decision = commands.add_parser('decide', help='record a decision; does not execute actions')
+    decision.add_argument('id')
+    decision.add_argument('fingerprint', help='fingerprint of the exact displayed action')
+    decision.add_argument('decision', choices=('approve', 'deny'))
+    commands.add_parser('audit', help='show local action/control audit history')
     args = parser.parse_args(argv)
     os.umask(0o077)
     try:
         store = Store(args.state_dir)
+        policy = Policy(store)
         if args.command == 'scan':
             with (store.directory / 'scan.lock').open('a') as lock:
                 try:
@@ -52,12 +64,12 @@ def main(argv=None):
                 except BlockingIOError:
                     print('A scan is already running.', file=sys.stderr)
                     return 3
-                if store.setting('emergency_stop', False):
-                    print('Emergency stop is active. Run resume to allow scanning.', file=sys.stderr)
+                if store.setting('emergency_stop', False) or store.setting('maintenance_mode', False):
+                    print('Scanning is paused by emergency stop or maintenance mode.', file=sys.stderr)
                     return 3
                 result = None
                 for attempt in range(2 if args.retry else 1):
-                    if store.setting('emergency_stop', False):
+                    if store.setting('emergency_stop', False) or store.setting('maintenance_mode', False):
                         break
                     result = scan(args.folders, args.scanner, args.timeout)
                     result['attempt'] = attempt + 1
@@ -66,6 +78,7 @@ def main(argv=None):
                     if result['status'] != 'failed':
                         break
                 store.prune()
+                policy.prune()
                 if result is None:
                     return 3
                 return 2 if result['status'] != 'completed' else 1 if result['findings'] else 0
@@ -78,12 +91,30 @@ def main(argv=None):
                 return 2
             print(json.dumps(redacted(result) if args.redacted else result, indent=2))
         elif args.command in ('stop', 'resume'):
-            store.set_setting('emergency_stop', args.command == 'stop')
+            policy.control('emergency_stop', args.command == 'stop')
             print('Emergency stop active; active scans may finish.' if args.command == 'stop' else 'Observation resumed.')
         elif args.command == 'status':
             print(json.dumps({'mode': 'observation', 'emergency_stop': store.setting('emergency_stop', False),
+                              'maintenance_mode': store.setting('maintenance_mode', False),
                               'state_directory': str(store.directory), 'cloud_review_enabled': False}, indent=2))
+        elif args.command == 'maintenance':
+            policy.control('maintenance_mode', args.mode == 'on')
+            print('Maintenance mode ' + args.mode)
+        elif args.command == 'preview':
+            data = json.loads(args.file.read_text())
+            if not isinstance(data, dict):
+                raise ValueError('Action file must contain a JSON object')
+            try:
+                action = Action(**data)
+            except TypeError as exc:
+                raise ValueError('Invalid action fields: ' + str(exc)) from exc
+            print(json.dumps(policy.request(action) if args.request else policy.preview(action), indent=2))
+        elif args.command == 'decide':
+            print(json.dumps(policy.decide(args.id, args.fingerprint, args.decision == 'approve'), indent=2))
+        elif args.command == 'audit':
+            print(json.dumps(policy.history(), indent=2))
         elif args.command == 'prune':
+            policy.prune()
             print(f'Removed {store.prune()} expired reports.')
         return 0
     except (OSError, ValueError) as exc:
