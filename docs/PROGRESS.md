@@ -92,7 +92,8 @@ The owner requested an audible alarm when the entire project is finished and ver
 
 ## Required observation evidence (not yet completed)
 
-- [ ] Install and enable the user timer with the intended scan scope.
+- [x] Installed the wheel from 9605605 in the user application venv and enabled the persistent daily user timer on 30 December 2026. Scope includes Downloads, /tmp and /var/tmp. The installed service and timer passed systemd verification. The first manual service activation was observed running on AC. Confirm its stored report separately. The next timer activation was scheduled for 31 December at 00:07 PST. Cloud review remained disabled.
+- [ ] Check the installed wheel against subsequent source changes before rollout. The user installation is independent of the editable checkout.
 - [ ] Collect seven genuine daily reports and review coverage/resource use.
 - [ ] Verify a missed activation catches up after a real manager restart.
 - [ ] Verify notifications for findings and repeated scan failures.
