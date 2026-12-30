@@ -100,3 +100,34 @@ test('pending weekly scans explain battery deferral', async ({page}) => {
   await expect(jobs).toContainText('deferred');
   await expect(jobs).toContainText('Deferred work remains due.');
 });
+
+test('inventory starts with review items and resets pagination after filtering', async ({page}) => {
+  await page.goto('/#token=fixture-session');
+  await page.getByRole('row').filter({hasText:'Software inventory'}).getByRole('button').click();
+  const panel = page.getByRole('region', {name:'Software evidence'});
+  await expect(panel).toContainText('1–25 of 28');
+  await panel.getByRole('button', {name:'Next'}).click();
+  await expect(panel).toContainText('26–28 of 28');
+  await panel.getByLabel('Update status').selectOption('updater_unverified');
+  await expect(panel.getByRole('table')).toContainText('local-only');
+  await panel.getByLabel('Update status').selectOption('');
+  await panel.getByLabel('Search packages').fill('PACKAGE-27');
+  await expect(panel.getByRole('table')).toContainText('unclassified');
+  await expect(panel.getByRole('table').getByRole('row')).toHaveCount(2);
+});
+
+test('mobile health view distinguishes unknown counters from zero', async ({page}) => {
+  await page.setViewportSize({width:390, height:844});
+  await page.goto('/#token=fixture-session');
+  await page.getByRole('row').filter({hasText:'Device health'}).getByRole('button').click();
+  const panel = page.getByRole('region', {name:'Health evidence'});
+  await expect(panel).toContainText('+3 °C vs median of 5');
+  await expect(panel).toContainText('No readings available.');
+  const first = panel.getByRole('table',{name:'Applications'}).getByRole('row').nth(1);
+  await expect(first).toContainText('sample-app');
+  await expect(first).toContainText('Unavailable');
+  await expect(first).toContainText('0 B');
+  await panel.getByLabel('Sort applications by').selectOption('rss_bytes');
+  await expect(first).toContainText('large-app');
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+});

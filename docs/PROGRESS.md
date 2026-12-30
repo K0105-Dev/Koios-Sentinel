@@ -143,3 +143,13 @@ freshness and security classification, approval and rollback. No updates were in
 Enabled the persistent hourly user timer on 30 December and added its worker to watchdog checks. The installed service recorded 15 temperature inputs, one battery and 87 process-name groups after correcting a loss of CPU and memory data when disk counters were inaccessible. SMART and aggregated per-app disk figures were unavailable under this service. The report shows incomplete coverage. All 101 Python tests passed.
 
 Use `koios-sentinel health` for an immediate sample and `koios-sentinel report ID` for local readings. A short interval samples current-user processes by kernel name, PID and start time. Shared memory can be counted repeatedly and unrelated apps may share a name. Disk figures are byte deltas where both samples are readable. Sensor trends compare with the median of matching readings in the prior 24 reports after three samples. Device replacement can invalidate a comparison. Critical sensor thresholds and failed SMART status trigger urgent findings. No privileged probe or corrective action runs. The rolling comparison still needs sustained observation on the installed host.
+
+## Local health and inventory dashboard
+
+Installed the rebuilt dashboard assets for the Linux pilot. Inventory details
+default to cached offers awaiting owner review when present. Search, status
+filters and pagination expose the remaining package records. Health details
+show sensor thresholds, median changes, battery capacity, SMART evidence and
+sortable application usage. Unavailable counters are distinct from zero.
+All ten Chromium tests passed, including inventory filtering and mobile health
+coverage. The dashboard remains read-only for packages and device settings.

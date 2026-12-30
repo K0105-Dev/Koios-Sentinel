@@ -1,0 +1,72 @@
+import React, {useState} from 'react';
+
+const states = {
+  review_required: 'Needs review', updater_unverified: 'Updater unverified',
+  update_unknown: 'Update status unknown', no_cached_offer: 'No cached offer'
+};
+
+function Records({title, columns, rows}) {
+  const [page, setPage] = useState(0);
+  const start = page * 25;
+  return <section className="records" aria-label={title}>
+    <h3>{title} ({rows.length})</h3>
+    {rows.length ? <div className="table-wrap"><table aria-label={title}>
+      <thead><tr>{columns.map(label => <th key={label}>{label}</th>)}</tr></thead>
+      <tbody>{rows.slice(start, start + 25).map((row, i) => <tr key={start+i}>
+        {row.map((value, j) => <td key={j}>{value ?? 'Unavailable'}</td>)}
+      </tr>)}</tbody>
+    </table></div> : <p>{title === 'Packages' ? 'No packages match these filters.' : 'No readings available.'}</p>}
+    {rows.length > 25 && <div className="record-controls">
+      <button disabled={!page} onClick={() => setPage(page-1)}>Previous</button>
+      <span>{start+1}–{Math.min(start+25, rows.length)} of {rows.length}</span>
+      <button disabled={start+25 >= rows.length} onClick={() => setPage(page+1)}>Next</button>
+    </div>}
+  </section>;
+}
+
+export function Inventory({report}) {
+  const [query, setQuery] = useState('');
+  const [filter, setFilter] = useState(report.package_counts.review_required ? 'review_required' : '');
+  const rows = Object.entries(report.packages).flatMap(([source, packages]) => packages
+    .filter(p => (!filter || p.state === filter) && p.name.toLowerCase().includes(query.trim().toLowerCase()))
+    .map(p => [p.name, source, p.architecture || p.branch || p.revision, p.version,
+      p.candidate, states[p.state], p.classification, p.restart]));
+  return <section aria-label="Software evidence">
+    <h3>{report.package_counts.installed} packages recorded</h3>
+    <p>{report.restart === 'requested' ? 'A system reboot was requested.' : 'System restart requirements are unknown.'}</p>
+    <div className="record-controls">
+      <input type="search" aria-label="Search packages" placeholder="Search packages" value={query} onChange={e => setQuery(e.target.value)}/>
+      <select aria-label="Update status" value={filter} onChange={e => setFilter(e.target.value)}>
+        <option value="">All packages</option>
+        {Object.entries(states).map(([key, label]) => <option key={key} value={key}>{label} ({report.package_counts[key]})</option>)}
+      </select>
+    </div>
+    <Records key={filter+'|'+query} title="Packages" rows={rows}
+      columns={['Package','Source','Arch / branch / revision','Installed','Candidate','Status','Classification','Restart']}/>
+  </section>;
+}
+
+const bytes = n => n == null ? null : n < 1024 ? n+' B' : n < 1048576 ? (n/1024).toFixed(1)+' KiB' : (n/1048576).toFixed(1)+' MiB';
+const trend = (row, unit) => row.delta == null ? 'Insufficient history' :
+  (row.delta > 0 ? '+' : '') + row.delta + unit + ' vs median of ' + row.prior_samples;
+
+export function Health({readings}) {
+  const [sort, setSort] = useState('cpu_pct');
+  const apps = Object.entries(readings.applications).sort(([,a],[,b]) => (b[sort] ?? -1) - (a[sort] ?? -1));
+  return <section aria-label="Health evidence">
+    <Records title="Temperature" columns={['Sensor','Current','Critical threshold','Change']}
+      rows={Object.entries(readings.temperature).map(([name,r]) =>
+        [name, r.celsius+' °C', r.critical_celsius == null ? null : r.critical_celsius+' °C', trend(r,' °C')])}/>
+    <Records title="Battery" columns={['Battery','Capacity vs design','Cycles','Change']}
+      rows={Object.entries(readings.battery).map(([name,r]) =>
+        [name, r.capacity_vs_design_pct+'%', r.cycles, trend(r,' percentage points')])}/>
+    <Records title="Drive health" columns={['Device','SMART result']}
+      rows={Object.entries(readings.drives).map(([name,r]) => [name, r.passed ? 'Passed' : 'Failed'])}/>
+    <div className="record-controls"><label>Sort applications by <select value={sort} onChange={e => setSort(e.target.value)}>
+      <option value="cpu_pct">CPU</option><option value="rss_bytes">Memory</option>
+      <option value="read_bytes">Disk read</option><option value="write_bytes">Disk written</option>
+    </select></label></div>
+    <Records key={sort} title="Applications" columns={['Process name','CPU','Memory (RSS)','Disk read','Disk written']}
+      rows={apps.map(([name,r]) => [name, r.cpu_pct+'%', bytes(r.rss_bytes), bytes(r.read_bytes), bytes(r.write_bytes)])}/>
+  </section>;
+}

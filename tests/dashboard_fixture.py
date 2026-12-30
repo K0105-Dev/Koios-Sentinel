@@ -56,6 +56,18 @@ with tempfile.TemporaryDirectory(prefix='koios-ui-test-') as temp:
     monthly.accept(baseline['id'], baseline['fingerprint'], accept_missing=True)
     collector.changed = True
     monthly.check(baseline['id'])
+    from koios_sentinel.inventory import collect
+    packages = 'Listing...\n' + ''.join(f'package-{i}/now 1 amd64 [installed,upgradable to: 2]\n' for i in range(28))
+    packages += 'local-only/now 3 amd64 [installed,local]'
+    collect(store, lambda argv: dict(ok=argv[0] == 'apt', text=packages), Path(temp) / 'no-marker')
+    health = new_report('health', ['temperature','battery','drives','applications'], 'checks')
+    health['coverage'].update(discovered=4, checked=3)
+    health['skipped'].append(dict(path='drives', reason='SMART unavailable'))
+    health['readings'] = dict(temperature={'sensor': dict(celsius=55, critical_celsius=90, delta=3, prior_samples=5)},
+        battery={'BAT0': dict(capacity_vs_design_pct=82, cycles=None)}, drives={},
+        applications={'sample-app': dict(cpu_pct=12, rss_bytes=1048576, read_bytes=None, write_bytes=0),
+                      'large-app': dict(cpu_pct=1, rss_bytes=2097152, read_bytes=1024, write_bytes=None)})
+    store.save(finish_report(health))
     weekly = Jobs(store, power=lambda: 'battery')
     weekly.configure([source])
     weekly.run()
