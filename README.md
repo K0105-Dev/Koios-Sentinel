@@ -1,6 +1,6 @@
 # Koios Sentinel
 
-A local, observation-first Linux security assistant. The first runnable milestone scans files with ClamAV, records coverage and findings separately, and stores reports in a private SQLite database. No updates, quarantine, deletion, repairs, or cloud uploads are performed.
+A local, observation-first Linux security assistant. The first runnable milestone scans files with ClamAV, records coverage and findings separately, and stores reports in a private SQLite database. No updates, quarantine, deletion, or repairs are performed. Cloud review is disabled until explicitly enabled; it sends only redacted evidence through your local Codex login.
 
 ## Run from this repository
 
@@ -57,7 +57,7 @@ Raw scan reports are kept out of the journal; inspect the database with `history
 
 ## Privacy and retention
 
-State files are created with private permissions. Raw reports stay local and are pruned after 30 days on the next scan, or with `prune`. A per-report pending review entry is stored for later cloud integration, but nothing is sent. Redacted exports use an explicit field allowlist: IDs, timestamps, status, counts, coverage, and signature age. Personal paths, scanner output, and signature names are excluded. Backups and copies made outside Koios have their own retention.
+State files are created with private permissions. Raw reports stay local and are pruned after 30 days on the next scan, or with `prune`. A per-report pending review entry is stored. Nothing is sent unless cloud review is explicitly enabled and a review worker runs. Redacted exports use an explicit field allowlist: IDs, timestamps, status, counts, coverage, and signature age. Personal paths, scanner output, and signature names are excluded. Backups and copies made outside Koios have their own retention.
 
 ## Development and acceptance
 
@@ -108,3 +108,44 @@ npm test
 ```
 
 Browser tests use `/usr/bin/chromium`, or `CHROMIUM_PATH` if set, and a temporary fixture database. They require the Python development environment above. Build output is committed so a Python-only installation can serve the dashboard. After frontend changes, rebuild and commit both the source and generated assets. The build includes bundled dependency license notices.
+
+
+## Reviews using your ChatGPT subscription
+
+Sentinel can use the official Codex CLI signed in with ChatGPT, without an API key. `codex login status` should report **Logged in using ChatGPT**. Reviews use your account's Codex allowance, not unlimited free API access. See the official [authentication guide](https://learn.chatgpt.com/docs/auth) and [non-interactive usage guide](https://learn.chatgpt.com/docs/non-interactive-mode).
+
+The local adapter was checked against Codex CLI 0.180.0. It starts a separate ephemeral review in a temporary directory, ignores user configuration, excludes project instruction files, disables shell/image/browser/app/plugin/agent tools, and requests a structured response. API-key environment variables are not inherited, and ChatGPT sign-in is required. Codex manages its own credentials; Sentinel never reads or copies the auth cache. Live model responses and runtime isolation still need an integration check before unattended rollout; feature/config checks and stub-process tests do not prove those properties on their own.
+
+Inspect exactly what would leave the device, then opt in:
+
+```sh
+koios-sentinel review export REPORT_ID
+koios-sentinel review enable
+koios-sentinel review run --limit 1
+koios-sentinel review queue
+koios-sentinel review disable
+```
+
+Exported fields are report ID, timestamps, event type, status/severity, coverage counts, skipped/finding/error counts, and signature age/staleness. Raw filenames, signatures, scanner messages, files and credentials are excluded. The schema and instructions are included in manual exports. Enabling does not immediately upload anything; `review run` or the optional timer processes due reports. Disabling, maintenance mode or emergency stop blocks new claims; an already-started review may finish.
+
+Reviews persist as pending, reviewing, failed or reviewed. Only one worker owns an active claim, and expired claims can be recovered after interruption. Stale workers cannot overwrite newer results. Failures back off; login and usage-limit failures wait at least an hour, including across worker restarts. A provider failure also holds the remaining queue, preventing repeated calls for every pending report during an outage. There is no guarantee that the provider will avoid duplicate billing if a process dies after receiving a response but before saving it.
+
+The dashboard displays risk, evidence, uncertainty and a suggested next step. Results must match the report ID and a strict schema. Supported suggestions are inspecting the local report, rescanning, reviewing a signature update, reviewing from a trusted environment, or taking no action. No suggestion executes or grants approval. The local finding severity remains visible independently of the AI opinion.
+
+For manual review using ordinary ChatGPT, paste the output of `review export REPORT_ID` into a chat, save its JSON response, then run:
+
+```sh
+koios-sentinel review import REPORT_ID response.json
+```
+
+This works with automatic cloud review disabled. Imports are validated against the same schema.
+
+After installing Sentinel at the documented service path, the optional hourly timer can retry due reports:
+
+```sh
+cp systemd/koios-sentinel-review.{service,timer} ~/.config/systemd/user/
+systemctl --user daemon-reload
+systemctl --user enable --now koios-sentinel-review.timer
+```
+
+The timer alone cannot opt you into uploads. Remove it with `systemctl --user disable --now koios-sentinel-review.timer`. It is not automatically installed by the package.

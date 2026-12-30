@@ -1,0 +1,15 @@
+[Unit]
+Description=Review queued Koios Sentinel reports through the local Codex login
+
+[Service]
+Type=oneshot
+Environment=XDG_STATE_HOME=%h/.local/state
+ExecStart=%h/.local/share/koios-sentinel/venv/bin/koios-sentinel review run --limit 3
+UMask=0077
+NoNewPrivileges=yes
+Nice=15
+MemoryMax=1G
+TimeoutStartSec=12m
+SuccessExitStatus=2 3
+StandardOutput=null
+StandardError=journal

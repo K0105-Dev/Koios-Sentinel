@@ -16,7 +16,9 @@ test('offline reports, queue, audit and untrusted evidence render safely', async
   await expect(page.getByText('<img src=x onerror=alert(1)>', {exact: false}).first()).toBeVisible();
   await expect(page.locator('img')).toHaveCount(0);
   await page.getByRole('button', {name: 'Review queue'}).click();
-  await expect(page.getByText('Waiting for owner-configured cloud review.')).toBeVisible();
+  await expect(page.getByText('Coverage is incomplete.')).toBeVisible();
+  await expect(page.getByText('Inspect the local report', {exact:true})).toBeVisible();
+  await expect(page.getByText('Advisory only. This review cannot authorize or execute an action.')).toBeVisible();
   await page.getByRole('button', {name: 'Activity log'}).click();
   await expect(page.getByText('maintenance mode', {exact: true})).toBeVisible();
   expect(external).toEqual([]);

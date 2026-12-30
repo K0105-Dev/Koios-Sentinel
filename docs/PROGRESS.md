@@ -13,7 +13,7 @@ Source: the owner's Koios Sentinel implementation plan, dated 29 December 2026. 
 
 ## Validation on 29 December 2026 (local time)
 
-- Twenty Python tests and two Chromium browser tests passed, including timeout findings, privacy, stop/retry and retention behavior.
+- Thirty-one Python tests and two Chromium browser tests passed, including timeout findings, privacy, stop/retry and retention behavior.
 - Actual ClamAV 1.4.7 scanned a benign text file and an empty file: completed, 2/2 files, no findings, signature age approximately 21 hours.
 - Real unreadable-file check passed: incomplete coverage, one scanned file and one skipped file. Missing-scanner check passed: failed, no files claimed scanned.
 - Editable package installation and CLI entry point are checked locally.
@@ -34,19 +34,33 @@ Source: the owner's Koios Sentinel implementation plan, dated 29 December 2026. 
 - No mutation endpoints or external page requests. Scanner text renders as text, not HTML.
 - Browser tests verify navigation, report evidence, offline requests, token handling and mobile layout. API tests verify authorization, cross-site rejection and traversal rejection.
 
+## Implemented: subscription-backed review queue
+
+- Codex CLI adapter using ChatGPT sign-in; API keys are neither required nor inherited by the subprocess.
+- Explicit opt-in, redacted exports, strict response schema, advisory-only suggestions and manual ChatGPT import/export.
+- Durable queue leases, one active reviewer, exponential retry/provider backoff, stale-worker rejection and interruption recovery.
+- Dashboard review results and failure/retry states; optional hourly user timer templates.
+- Local Codex CLI 0.180.0 is installed and reports ChatGPT sign-in. Actual feature-list inspection confirmed the requested tool-disable overrides are accepted. No model invocation or report upload was performed during this implementation.
+- Stub-process tests verify payload redaction, CLI flags, API-key exclusion, timeout, failures, schema rejection and successful persistence. Live model behavior/runtime isolation remain rollout checks, not proven by the stubs.
+
+## Owner completion notification
+
+The owner requested an audible alarm when the entire project is finished and verified. A local `koios-completion.path` unit is active, watching `~/.local/state/koios-sentinel/completion.ready`. Its helper sends a desktop notification and plays the system alarm, then records results in `completion-signal.json`. No readiness marker has been created and no alarm has been triggered. Create that marker only after the full completion audit passes; intermediate commits do not count as completion.
+
 ## Required observation evidence (not yet completed)
 
 - [ ] Install and enable the user timer with the intended scan scope.
 - [ ] Collect seven genuine daily reports and review coverage/resource use.
 - [ ] Verify a missed activation catches up after a real manager restart.
 - [ ] Verify notifications for findings and repeated scan failures.
+- [ ] Verify live Codex response and isolation boundaries, then offline-to-online review recovery through the real provider.
 - [ ] Validate weekly AC-only broad scans and eligible-job deferral.
 
 ## Remaining implementation
 
 1. Extend the policy/audit foundation with adapter-verified facts, atomic single-use execution grants and crash reconciliation. No privileged executor until fresh OS authentication and interruption handling are validated.
 2. Rootkit/file-integrity adapter and trusted-environment review guidance; test manager integration for Wazuh.
-3. Extend the local dashboard with tray/interactive alerts, owner-configured cloud review, retry/backoff and validated response schema. Offline history and pending queue views are implemented; no reports have been uploaded.
+3. Add tray/interactive alerts. The Codex review adapter, durable retry queue and validated responses are implemented; live-provider integration and unattended operation remain to be verified. No reports have been uploaded.
 4. Read-only inventory, health and diagnostics; incident grouping across apps; monthly baseline comparison and missing-evidence reporting.
 5. Preview/recovery workflow, maintenance mode, durable interrupted-action handling, watchdog; named routine operations remain disabled until explicit owner enablement after the pilot.
 6. Update adapters and approval-aware application, fresh polkit authentication, rollback tests on a disposable system.

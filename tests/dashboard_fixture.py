@@ -3,6 +3,8 @@ from pathlib import Path
 import tempfile
 from koios_sentinel.dashboard import DashboardServer
 from koios_sentinel.policy import Policy
+from koios_sentinel.review import ReviewQueue
+import json
 from koios_sentinel.store import Store
 
 with tempfile.TemporaryDirectory(prefix='koios-ui-test-') as temp:
@@ -16,6 +18,10 @@ with tempfile.TemporaryDirectory(prefix='koios-ui-test-') as temp:
         'findings': [{'path': '/fixture/private-client.txt', 'signature': '<img src=x onerror=alert(1)>'}],
         'skipped': [{'path': '/fixture/unreadable.txt', 'reason': 'Permission denied'}],
         'errors': []})
+    ReviewQueue(store).import_response('fixture-scan', json.dumps({
+        'report_id': 'fixture-scan', 'risk': 'unknown', 'summary': 'Coverage is incomplete.',
+        'evidence': ['One path was skipped.'], 'uncertainty': 'Cannot verify skipped contents.',
+        'next_step': 'inspect_local_report'}))
     Policy(store).control('maintenance_mode', True)
     with DashboardServer(store, port=18765, token='fixture-session') as server:
         server.serve_forever()

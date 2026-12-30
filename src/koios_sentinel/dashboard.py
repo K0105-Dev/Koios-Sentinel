@@ -7,6 +7,7 @@ import secrets
 from urllib.parse import unquote, urlsplit
 
 from .policy import Policy
+from .review import ReviewQueue
 from .store import redacted
 
 
@@ -16,6 +17,7 @@ class DashboardServer(ThreadingHTTPServer):
     def __init__(self, store, port=8765, token=None, web_root=None):
         self.store = store
         self.policy = Policy(store)
+        self.reviews = ReviewQueue(store)
         self.token = token or secrets.token_urlsafe(32)
         self.web_root = Path(web_root) if web_root else Path(__file__).parent / 'web'
         super().__init__(('127.0.0.1', port), Handler)
@@ -79,19 +81,15 @@ class Handler(BaseHTTPRequestHandler):
                 self.send_body(200, {'mode': 'observation',
                     'emergency_stop': store.setting('emergency_stop', False),
                     'maintenance_mode': store.setting('maintenance_mode', False),
-                    'cloud_review_enabled': False})
+                    'cloud_review_enabled': self.server.reviews.status()['enabled'],
+                    'review_provider': self.server.reviews.status()['provider']})
             elif path == '/api/reports':
                 self.send_body(200, [redacted(r) for r in store.reports(100)])
             elif path.startswith('/api/reports/'):
                 report = store.get(path.removeprefix('/api/reports/'))
                 self.send_body(200 if report else 404, report or {'error': 'Report not found'})
             elif path == '/api/reviews':
-                with store.connect() as db:
-                    rows = db.execute('''SELECT report_id, state, result FROM reviews
-                        JOIN reports ON reports.id = reviews.report_id
-                        ORDER BY reports.started_at DESC LIMIT 100''').fetchall()
-                self.send_body(200, [{'report_id': r[0], 'state': r[1],
-                                     'result': json.loads(r[2]) if r[2] else None} for r in rows])
+                self.send_body(200, self.server.reviews.items())
             elif path == '/api/audit':
                 self.send_body(200, self.server.policy.history())
             else:

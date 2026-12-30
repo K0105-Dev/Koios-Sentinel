@@ -9,6 +9,7 @@ from pathlib import Path
 import sys
 
 from .policy import Action, Policy
+from .review import ReviewError, ReviewQueue
 from .scanner import scan
 from .store import Store, redacted
 
@@ -55,6 +56,19 @@ def main(argv=None):
     commands.add_parser('audit', help='show local action/control audit history')
     dashboard = commands.add_parser('dashboard', help='serve the local read-only dashboard')
     dashboard.add_argument('--port', type=positive, default=8765)
+    reviews = commands.add_parser('review', help='manage opt-in Codex subscription reviews')
+    review_commands = reviews.add_subparsers(dest='review_command', required=True)
+    review_commands.add_parser('enable', help='allow redacted reports to be sent through Codex')
+    review_commands.add_parser('disable', help='stop new cloud review requests')
+    review_commands.add_parser('status', help='show review configuration')
+    review_commands.add_parser('queue', help='show queued/failed/reviewed reports')
+    run_review = review_commands.add_parser('run', help='process due reviews; must be enabled first')
+    run_review.add_argument('--limit', type=positive, default=1)
+    export_review = review_commands.add_parser('export', help='export redacted evidence and review instructions')
+    export_review.add_argument('id')
+    import_review = review_commands.add_parser('import', help='validate and store a manual ChatGPT review')
+    import_review.add_argument('id')
+    import_review.add_argument('file', type=Path)
     args = parser.parse_args(argv)
     if args.command == 'dashboard' and args.port > 65535:
         parser.error('port must be between 1 and 65535')
@@ -62,6 +76,29 @@ def main(argv=None):
     try:
         store = Store(args.state_dir)
         policy = Policy(store)
+        if args.command == 'review':
+            queue = ReviewQueue(store)
+            if args.review_command in ('enable', 'disable'):
+                queue.configure(args.review_command == 'enable')
+                print(json.dumps(queue.status(), indent=2))
+            elif args.review_command == 'status':
+                print(json.dumps(queue.status(), indent=2))
+            elif args.review_command == 'queue':
+                print(json.dumps(queue.items(), indent=2))
+            elif args.review_command == 'export':
+                print(json.dumps(queue.export(args.id), indent=2))
+            elif args.review_command == 'import':
+                with args.file.open('rb') as imported:
+                    result = queue.import_response(args.id, imported.read(65537))
+                print(json.dumps(result, indent=2))
+            elif args.review_command == 'run':
+                if not queue.status()['enabled']:
+                    print('Cloud review is disabled. Inspect review export, then use review enable.', file=sys.stderr)
+                    return 3
+                result = queue.run(limit=args.limit)
+                print(json.dumps(result, indent=2))
+                return 2 if any(item['state'] == 'failed' for item in result) else 0
+            return 0
         if args.command == 'dashboard':
             from .dashboard import DashboardServer
             with DashboardServer(store, args.port) as server:
@@ -111,7 +148,7 @@ def main(argv=None):
         elif args.command == 'status':
             print(json.dumps({'mode': 'observation', 'emergency_stop': store.setting('emergency_stop', False),
                               'maintenance_mode': store.setting('maintenance_mode', False),
-                              'state_directory': str(store.directory), 'cloud_review_enabled': False}, indent=2))
+                              'state_directory': str(store.directory), 'cloud_review_enabled': ReviewQueue(store).status()['enabled']}, indent=2))
         elif args.command == 'maintenance':
             policy.control('maintenance_mode', args.mode == 'on')
             print('Maintenance mode ' + args.mode)
@@ -132,7 +169,7 @@ def main(argv=None):
             policy.prune()
             print(f'Removed {store.prune()} expired reports.')
         return 0
-    except (OSError, ValueError, sqlite3.Error) as exc:
+    except (OSError, ValueError, sqlite3.Error, ReviewError) as exc:
         print(f'Koios Sentinel: {exc}', file=sys.stderr)
         return 2
 

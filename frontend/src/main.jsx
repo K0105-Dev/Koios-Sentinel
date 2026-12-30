@@ -18,6 +18,19 @@ const date = value => new Date(value).toLocaleString();
 function Badge({value}) { return <span className={'badge ' + value}>{value}</span>; }
 function Empty({children}) { return <div className="empty">{children}</div>; }
 
+const nextSteps = {
+  inspect_local_report: 'Inspect the local report', rescan: 'Run another scan',
+  review_signature_update: 'Review a signature update',
+  review_in_trusted_environment: 'Review from a trusted environment', no_action: 'No action suggested'
+};
+function ReviewResult({result}) {
+  return <div className="review-result"><Badge value={result.risk}/><p>{result.summary}</p>
+    <h3>Evidence</h3><ul>{result.evidence.map((item, i) => <li key={i}>{item}</li>)}</ul>
+    <h3>Uncertainty</h3><p>{result.uncertainty}</p>
+    <h3>Suggested next step</h3><p>{nextSteps[result.next_step] || 'Inspect the local report'}</p>
+    <small>Advisory only. This review cannot authorize or execute an action.</small></div>;
+}
+
 function App() {
   const [data, setData] = useState(null);
   const [error, setError] = useState('');
@@ -44,7 +57,7 @@ function App() {
       <div className="nav-label">YOUR DEVICE</div>
       <nav aria-label="Main navigation">{[['scans','Scan history'],['reviews','Review queue'],['audit','Activity log']].map(([key,label]) =>
         <button key={key} className={tab === key ? 'active' : ''} onClick={() => {setTab(key);setSelected(null);}}>{label}{key === 'reviews' && <span>{pending}</span>}</button>)}</nav>
-      <div className="aside-note"><span className="dot"/> LOCAL OBSERVATION<p>Your files stay on this device. Cloud review is disabled.</p></div>
+      <div className="aside-note"><span className="dot"/> LOCAL OBSERVATION<p>Your files stay on this device. {data?.status.cloud_review_enabled ? 'Redacted reviews use your Codex login.' : 'Cloud review is disabled.'}</p></div>
     </aside>
     <main>
       <header><div><p className="eyebrow">DEVICE SECURITY / OVERVIEW</p><h1>{tab === 'scans' ? 'Know what was checked.' : tab === 'reviews' ? 'Evidence before action.' : 'A record of every decision.'}</h1><p className="subtitle">{tab === 'scans' ? 'Coverage, findings, and uncertainty — in one place.' : 'Observation mode keeps changes under your control.'}</p></div><button className="refresh" onClick={refresh} disabled={loading}>{loading ? 'Refreshing…' : 'Refresh'}</button></header>
@@ -53,7 +66,7 @@ function App() {
       <section className="metrics" aria-label="Overview">
         <div><span>OPERATING MODE</span><strong>Observation</strong><small>No automated changes</small></div>
         <div><span>URGENT REPORTS</span><strong className={urgent ? 'danger-text' : ''}>{urgent}</strong><small>Among the latest 100 scans</small></div>
-        <div><span>AWAITING REVIEW</span><strong>{pending}</strong><small>Stored locally until configured</small></div>
+        <div><span>AWAITING REVIEW</span><strong>{pending}</strong><small>{data?.status.cloud_review_enabled ? 'Pending or waiting to retry' : 'Stored locally until configured'}</small></div>
       </section>
       {!data && !error && <Empty>Loading local reports…</Empty>}
       {tab === 'scans' && data && <section className="panel"><div className="panel-heading"><h2>Scan history</h2><span>Latest {data.reports.length} reports</span></div>
@@ -62,8 +75,8 @@ function App() {
           <td>{date(r.started_at)}</td><td><Badge value={r.status}/></td><td>{r.files_scanned} / {r.files_discovered}<small>{r.skipped_count} skipped paths</small></td><td><Badge value={r.severity}/><small>{r.finding_count} detections</small></td><td>{r.signature_age_hours == null ? 'Age unknown' : r.signature_age_hours.toFixed(1) + 'h old'}{r.signature_stale && <small className="danger-text">Older than 48 hours</small>}</td><td><button onClick={() => inspect(r.id)}>Details <span aria-hidden="true">↗</span></button></td>
         </tr>)}</tbody></table></div>}
       </section>}
-      {tab === 'reviews' && data && <section className="panel"><div className="panel-heading"><h2>Review queue</h2><span>Cloud connection disabled</span></div><p className="panel-copy">Reports are queued locally. A pending review does not delay local findings or authorize any action.</p>
-        {!data.reviews.length ? <Empty>New scan reports will appear here.</Empty> : data.reviews.map(r => <div className="queue-row" key={r.report_id}><div><code>{r.report_id}</code><p>{r.result ? JSON.stringify(r.result) : 'Waiting for owner-configured cloud review.'}</p></div><Badge value={r.state}/><button onClick={() => inspect(r.report_id)}>View report</button></div>)}
+      {tab === 'reviews' && data && <section className="panel"><div className="panel-heading"><h2>Review queue</h2><span>{data.status.cloud_review_enabled ? 'Codex subscription reviews enabled' : 'Cloud connection disabled'}</span></div><p className="panel-copy">Reports are queued locally. A pending review does not delay local findings or authorize any action.</p>
+        {!data.reviews.length ? <Empty>New scan reports will appear here.</Empty> : data.reviews.map(r => <div className="queue-row" key={r.report_id}><div><code>{r.report_id}</code>{r.result ? <ReviewResult result={r.result}/> : <p>{r.state === 'reviewing' ? 'Review in progress.' : r.last_error ? 'Review failed: ' + r.last_error.replaceAll('_', ' ') + '.' : data.status.cloud_review_enabled ? 'Waiting for the next review run.' : 'Waiting for owner-configured cloud review.'}</p>}{r.next_attempt_at && <p>Eligible to retry: {date(r.next_attempt_at)}</p>}{r.attempts > 0 && <small>{r.attempts} attempt{r.attempts === 1 ? '' : 's'}</small>}</div><Badge value={r.state}/><button onClick={() => inspect(r.report_id)}>View report</button></div>)}
       </section>}
       {tab === 'audit' && data && <section className="panel"><div className="panel-heading"><h2>Activity log</h2><span>Local proposals and decisions</span></div>{!data.audit.length ? <Empty>No actions or control changes recorded.</Empty> : data.audit.map(a => <div className="audit-row" key={a.sequence}><time>{date(a.time)}</time><strong>{a.event.replaceAll('_',' ')}</strong><details><summary>Evidence</summary><pre>{JSON.stringify(a.details, null, 2)}</pre></details></div>)}</section>}
       {selected && <section className="panel detail" aria-label="Scan details"><div className="panel-heading"><h2>Scan details</h2><button onClick={() => setSelected(null)}>Close</button></div><Badge value={selected.status}/><p>Selected scope: {selected.scope.join(', ')}</p><h3>Findings ({selected.findings.length})</h3>{selected.findings.map((f,i) => <p key={i} className="danger-text"><code>{f.path}</code> — {f.signature}</p>)}<h3>Coverage gaps ({selected.skipped.length})</h3>{selected.skipped.map((s,i) => <p key={i}><code>{s.path}</code> — {s.reason}</p>)}{selected.errors.length > 0 && <><h3>Scanner errors</h3>{selected.errors.map((e,i) => <p key={i}>{e}</p>)}</>}<details><summary>Full local report</summary><pre>{JSON.stringify(selected,null,2)}</pre></details></section>}
