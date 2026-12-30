@@ -13,7 +13,7 @@ Source: the owner's Koios Sentinel implementation plan, dated 29 December 2026. 
 
 ## Validation on 29 December 2026 (local time)
 
-- Sixteen automated tests passed, including timeout findings, privacy, stop/retry and retention behavior.
+- Twenty Python tests and two Chromium browser tests passed, including timeout findings, privacy, stop/retry and retention behavior.
 - Actual ClamAV 1.4.7 scanned a benign text file and an empty file: completed, 2/2 files, no findings, signature age approximately 21 hours.
 - Real unreadable-file check passed: incomplete coverage, one scanned file and one skipped file. Missing-scanner check passed: failed, no files claimed scanned.
 - Editable package installation and CLI entry point are checked locally.
@@ -27,6 +27,13 @@ Source: the owner's Koios Sentinel implementation plan, dated 29 December 2026. 
 - Persistent maintenance mode and 30-day audit/request pruning.
 - No execution grant, elevated helper or maintenance adapter is implemented. Approval records alone cannot change the host.
 
+## Implemented: offline React dashboard
+
+- Bundled React UI for scan history, local coverage/finding details, pending reviews and audit history.
+- Loopback-only HTTP API with per-process bearer token, strict Host/Origin checks, no-store responses and restrictive content security policy.
+- No mutation endpoints or external page requests. Scanner text renders as text, not HTML.
+- Browser tests verify navigation, report evidence, offline requests, token handling and mobile layout. API tests verify authorization, cross-site rejection and traversal rejection.
+
 ## Required observation evidence (not yet completed)
 
 - [ ] Install and enable the user timer with the intended scan scope.
@@ -39,7 +46,7 @@ Source: the owner's Koios Sentinel implementation plan, dated 29 December 2026. 
 
 1. Extend the policy/audit foundation with adapter-verified facts, atomic single-use execution grants and crash reconciliation. No privileged executor until fresh OS authentication and interruption handling are validated.
 2. Rootkit/file-integrity adapter and trusted-environment review guidance; test manager integration for Wazuh.
-3. Local dashboard/tray and interactive alerts; offline history and review queue; owner-configured cloud reviewer with allowlisted exports and validated response schema.
+3. Extend the local dashboard with tray/interactive alerts, owner-configured cloud review, retry/backoff and validated response schema. Offline history and pending queue views are implemented; no reports have been uploaded.
 4. Read-only inventory, health and diagnostics; incident grouping across apps; monthly baseline comparison and missing-evidence reporting.
 5. Preview/recovery workflow, maintenance mode, durable interrupted-action handling, watchdog; named routine operations remain disabled until explicit owner enablement after the pilot.
 6. Update adapters and approval-aware application, fresh polkit authentication, rollback tests on a disposable system.

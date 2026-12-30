@@ -89,3 +89,22 @@ An example input:
 ```
 
 Security, mixed and unclassified updates require restricted review. Elevation and firewall/protected-setting operations always require the administrative rule. Future adapters must independently establish update classification, elevation and recovery facts; this preview input is not trusted execution evidence. `audit` shows local proposals and decisions. `maintenance on` pauses new nonessential scans while existing reports remain available; `maintenance off` restores normal scheduling. Emergency stop cancels pending/approved requests, and resuming does not revive their approval.
+
+## Local dashboard
+
+```sh
+.venv/bin/koios-sentinel dashboard
+```
+
+Open the session link printed by the CLI. The server listens only on `127.0.0.1:8765` (`--port` chooses another port). Keep the link private: it contains a random access token. The browser removes the token from the address bar and keeps it in session storage for refreshes. Restarting the server rotates the token. This protects against unauthenticated local HTTP requests and cross-site access; it is not a defense against malware already running as your desktop user.
+
+The dashboard works offline and reads the latest 100 reports, review queue entries and audit events. It has no mutation endpoint. Private paths are shown only in authenticated report details. Assets are bundled with the package; Node is required only when rebuilding the frontend.
+
+```sh
+cd frontend
+npm ci
+npm run build
+npm test
+```
+
+Browser tests use `/usr/bin/chromium`, or `CHROMIUM_PATH` if set, and a temporary fixture database. They require the Python development environment above. Build output is committed so a Python-only installation can serve the dashboard. After frontend changes, rebuild and commit both the source and generated assets. The build includes bundled dependency license notices.

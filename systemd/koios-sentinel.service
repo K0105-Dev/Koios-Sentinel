@@ -4,11 +4,14 @@ Description=Koios Sentinel daily observation scan
 [Service]
 Type=oneshot
 Environment=XDG_STATE_HOME=%h/.local/state
+Environment=TMPDIR=%t/koios-sentinel
+RuntimeDirectory=koios-sentinel
+RuntimeDirectoryMode=0700
 ExecStart=%h/.local/share/koios-sentinel/venv/bin/koios-sentinel scan --retry %h/Downloads /tmp /var/tmp
 UMask=0077
 NoNewPrivileges=yes
 ProtectSystem=strict
-ReadWritePaths=%h/.local/state/koios-sentinel
+ReadWritePaths=%h/.local/state/koios-sentinel %t/koios-sentinel
 Nice=15
 IOSchedulingClass=idle
 MemoryMax=2G

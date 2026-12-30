@@ -29,6 +29,11 @@ def inventory(scopes):
                 if '\n' in str(path) or '\r' in str(path):
                     skipped.append({"path": str(path), "reason": "unsupported newline in filename"})
                 else:
+                    try:
+                        str(path).encode('utf-8')
+                    except UnicodeError:
+                        skipped.append({'path': str(path), 'reason': 'unsupported filename encoding'})
+                        return
                     with path.open('rb'):
                         pass
                     files.add(str(path))
@@ -70,8 +75,8 @@ def scan(scopes, scanner='clamscan', timeout=3600):
         if files:
             with tempfile.TemporaryDirectory(prefix='koios-scan-') as temp:
                 listing = Path(temp) / 'files'
-                listing.write_text(''.join(f'{path}\n' for path in files))
-                with (Path(temp) / 'output').open('w+') as output:
+                listing.write_text(''.join(f'{path}\n' for path in files), encoding='utf-8')
+                with (Path(temp) / 'output').open('w+', encoding='utf-8', errors='replace') as output:
                     try:
                         result = subprocess.run(
                             [scanner, '--stdout', '--no-summary', '--verbose',
@@ -98,7 +103,8 @@ def scan(scopes, scanner='clamscan', timeout=3600):
             report['status'] = 'completed'
     except (OSError, subprocess.TimeoutExpired, RuntimeError) as exc:
         report['errors'].append(str(exc))
-        report['skipped'].extend({'path': p, 'reason': 'scanner did not complete'} for p in files)
+        skipped_paths = {item['path'] for item in report['skipped']}
+        report['skipped'].extend({'path': p, 'reason': 'scanner did not complete'} for p in files if p not in skipped_paths)
     report['finished_at'] = utcnow()
     report['duration_seconds'] = round(time.monotonic() - start, 3)
     report['severity'] = ('urgent' if report['findings'] else

@@ -1,0 +1,37 @@
+import {test, expect} from '@playwright/test';
+
+test('offline reports, queue, audit and untrusted evidence render safely', async ({page}) => {
+  const errors = [];
+  page.on('pageerror', error => errors.push(error.message));
+  const external = [];
+  page.on('request', request => {
+    if (!request.url().startsWith('http://127.0.0.1:18765/')) external.push(request.url());
+  });
+  await page.goto('/#token=fixture-session');
+  await expect(page.getByRole('heading', {name: 'Know what was checked.'})).toBeVisible();
+  await expect(page.getByText('Maintenance mode is active.')).toBeVisible();
+  await expect(page.getByRole('cell', {name: 'incomplete'})).toBeVisible();
+  await page.getByRole('button', {name: 'Details'}).click();
+  await expect(page.getByRole('heading', {name: 'Coverage gaps (1)'})).toBeVisible();
+  await expect(page.getByText('<img src=x onerror=alert(1)>', {exact: false}).first()).toBeVisible();
+  await expect(page.locator('img')).toHaveCount(0);
+  await page.getByRole('button', {name: 'Review queue'}).click();
+  await expect(page.getByText('Waiting for owner-configured cloud review.')).toBeVisible();
+  await page.getByRole('button', {name: 'Activity log'}).click();
+  await expect(page.getByText('maintenance mode', {exact: true})).toBeVisible();
+  expect(external).toEqual([]);
+  expect(errors).toEqual([]);
+  await page.reload();
+  await expect(page.getByRole('cell', {name: 'incomplete'})).toBeVisible();
+});
+
+test('mobile layout and missing authentication', async ({page}) => {
+  await page.setViewportSize({width:390, height:844});
+  await page.goto('/');
+  await expect(page.getByRole('alert')).toContainText('session link');
+  await page.goto('/#token=fixture-session');
+  await page.reload();
+  await expect(page.getByRole('heading', {name:'Scan history', exact:true})).toBeVisible();
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+  await page.screenshot({path:'test-results/dashboard-mobile.png', fullPage:true});
+});

@@ -71,6 +71,14 @@ else:
         self.assertEqual(report['status'], 'incomplete')
         self.assertEqual(len(report['skipped']), 2)
 
+    def test_non_utf8_filename_is_reported_as_skipped(self):
+        name = os.fsencode(self.scope) + b'/invalid-\xff'
+        fd = os.open(name, os.O_WRONLY | os.O_CREAT, 0o600)
+        os.close(fd)
+        report = self.run_scan()
+        self.assertEqual(report['status'], 'incomplete')
+        self.assertEqual(report['skipped'][0]['reason'], 'unsupported filename encoding')
+
     def test_missing_scope_and_empty_folder(self):
         report = scan([str(self.root / 'missing')], str(self.scanner))
         self.assertEqual(report['status'], 'incomplete')

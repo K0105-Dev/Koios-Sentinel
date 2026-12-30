@@ -4,6 +4,7 @@ import fcntl
 from importlib.metadata import PackageNotFoundError, version
 import json
 import os
+import sqlite3
 from pathlib import Path
 import sys
 
@@ -52,11 +53,25 @@ def main(argv=None):
     decision.add_argument('fingerprint', help='fingerprint of the exact displayed action')
     decision.add_argument('decision', choices=('approve', 'deny'))
     commands.add_parser('audit', help='show local action/control audit history')
+    dashboard = commands.add_parser('dashboard', help='serve the local read-only dashboard')
+    dashboard.add_argument('--port', type=positive, default=8765)
     args = parser.parse_args(argv)
+    if args.command == 'dashboard' and args.port > 65535:
+        parser.error('port must be between 1 and 65535')
     os.umask(0o077)
     try:
         store = Store(args.state_dir)
         policy = Policy(store)
+        if args.command == 'dashboard':
+            from .dashboard import DashboardServer
+            with DashboardServer(store, args.port) as server:
+                print('Local dashboard: ' + server.launch_url, flush=True)
+                print('Keep this session link private. Press Ctrl+C to stop.', flush=True)
+                try:
+                    server.serve_forever()
+                except KeyboardInterrupt:
+                    pass
+            return 0
         if args.command == 'scan':
             with (store.directory / 'scan.lock').open('a') as lock:
                 try:
@@ -117,7 +132,7 @@ def main(argv=None):
             policy.prune()
             print(f'Removed {store.prune()} expired reports.')
         return 0
-    except (OSError, ValueError) as exc:
+    except (OSError, ValueError, sqlite3.Error) as exc:
         print(f'Koios Sentinel: {exc}', file=sys.stderr)
         return 2
 
