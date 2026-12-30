@@ -117,3 +117,11 @@ Do not mark the project finished based solely on unit tests. The seven-day obser
 The installed CLI and daily worker now support `koios-sentinel pilot`. This local seven-calendar-day view counts each day once when a daily service invocation checked files and finished with complete or incomplete coverage. It groups retries by invocation start day and shows gaps, failures, signature age, duration and cumulative service CPU and memory peak when available. Inspect incomplete reports before assessing coverage. Failed, deferred, empty, manual CLI and weekly scans do not count. Starting the daily service manually counts as a service invocation. Timer catch-up needs separate evidence.
 
 The initial 30 December scan started before this instrumentation was installed and cannot be counted automatically. The installed CLI and pilot module were updated individually during that scan. The other installed modules remain from the 9605605 wheel. The two new pilot tests bring the passing Python suite to 90.
+
+## Independent scheduled worker watchdog
+
+The installed user timer first ran successfully at 11:23 PST on 30 December 2026. Its journal showed the daily scan running and the optional weekly and cloud services absent. The pilot installation now also includes the updated CLI, alerts and watchdog modules. All 93 Python tests passed.
+
+The timer invokes `koios-sentinel watchdog` each minute. It samples the daily scan, weekly scan and review services through the user manager. A failed invocation or five minutes without a CPU counter change creates one urgent local report, review queue entry and persistent alert per invocation. Monitoring continues during maintenance and emergency stop. Desktop delivery requires a running desktop session. The watchdog never restarts workers.
+
+CPU inactivity is a heuristic. I/O waits may trigger a warning and a busy loop may escape detection. Monitoring gaps over 150 seconds reset the inactivity window. Missing accounting is reported as unavailable. Manual processes, monthly instances and services that fail and reset between samples remain outside this check.

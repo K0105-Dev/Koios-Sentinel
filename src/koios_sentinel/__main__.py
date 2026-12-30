@@ -48,6 +48,7 @@ def main(argv=None):
     report = commands.add_parser('report', help='show a stored report')
     report.add_argument('id')
     report.add_argument('--redacted', action='store_true')
+    commands.add_parser('watchdog', help='check scheduled workers for failures and inactivity')
     commands.add_parser('pilot', help='show seven local days of daily scan evidence')
     commands.add_parser('status', help='show observation and stop state')
     commands.add_parser('stop', help='persistently stop new background work')
@@ -138,6 +139,11 @@ def main(argv=None):
     try:
         store = Store(args.state_dir)
         policy = Policy(store)
+        if args.command == 'watchdog':
+            from .watchdog import check as check_workers
+            results = check_workers(store)
+            print(json.dumps(results, indent=2))
+            return 2 if 'unavailable' in results.values() else 0
         if args.command == 'pilot':
             print(json.dumps(pilot(store), indent=2))
             return 0

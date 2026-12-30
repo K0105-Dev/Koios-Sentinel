@@ -27,6 +27,8 @@ def enqueue_report(db, report):
 def notification_text(report, kind, device_alias='This device'):
     headings = {'urgent_finding': 'Urgent finding', 'rootcheck': 'Rootcheck evidence needs review',
                 'scan_failed': 'Scan failed after retry', 'monthly_review': 'Monthly review ready'}
+    if report.get('event_type') == 'watchdog':
+        headings['urgent_finding'] = 'Scheduled worker needs attention'
     body = (f'{device_alias}: {headings[kind]}.\n'
             f"{len(report['findings'])} findings, {len(report['skipped'])} coverage gaps. "
             f"Status: {report['status']}.\nReport: {report['id']}")

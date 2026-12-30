@@ -1,0 +1,58 @@
+import tempfile
+import unittest
+from unittest.mock import patch
+from subprocess import CompletedProcess
+from pathlib import Path
+
+from koios_sentinel.watchdog import check, sample
+from koios_sentinel.store import Store, redacted
+
+
+class WatchdogTests(unittest.TestCase):
+    def setUp(self):
+        temp = tempfile.TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        self.store = Store(Path(temp.name))
+        self.store.set_setting('emergency_stop', True)
+        self.store.set_setting('maintenance_mode', True)
+
+    def tick(self, now, cpu=0, invocation='private', state='running'):
+        def probe(unit):
+            if unit == 'koios-sentinel.service':
+                return dict(state=state, cpu=cpu, invocation=invocation)
+            return dict(state='idle')
+        return check(self.store, probe, lambda: now)['Daily scan']
+
+    def test_stalled_worker_alerts_once_even_during_stop(self):
+        for t in range(0, 300, 60):
+            self.assertEqual(self.tick(t), 'running')
+        self.assertEqual(self.tick(300), 'suspected_stall')
+        self.tick(360)
+        self.tick(420, state='failed')
+        self.assertEqual(len(self.store.reports()), 1)
+        report = self.store.reports()[0]
+        self.assertEqual(report['findings'][0]['kind'], 'suspected_stall')
+        self.assertNotIn('private', str(redacted(report)))
+        with self.store.connect() as db:
+            self.assertEqual(db.execute('SELECT kind FROM alerts').fetchall(), [('urgent_finding',)])
+            self.assertEqual(db.execute('SELECT state FROM reviews').fetchall(), [('pending',)])
+        self.tick(480, invocation='new', state='failed')
+        self.assertEqual(len(self.store.reports()), 2)
+
+    def test_progress_and_missing_samples_reset_window(self):
+        for t in range(0, 300, 60):
+            self.tick(t)
+        self.tick(300, 100)
+        self.tick(360, 100)
+        self.tick(800, 100)
+        self.assertEqual(self.store.reports(), [])
+        def missing(unit):
+            raise OSError()
+        self.assertEqual(check(self.store, missing)['Daily scan'], 'unavailable')
+        self.assertEqual(self.store.reports(), [])
+
+    def test_unavailable_cpu_is_never_idle_evidence(self):
+        data = 'LoadState=loaded\nActiveState=activating\nInvocationID=' + 'a'*32 + '\nCPUUsageNSec=[not set]'
+        with patch('koios_sentinel.watchdog.subprocess.run', return_value=CompletedProcess([], 0, data)):
+            with self.assertRaises(ValueError):
+                sample('koios-sentinel.service')
