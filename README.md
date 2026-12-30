@@ -379,3 +379,11 @@ An approval decision on this preview repeats the simulation and compares the
 transaction fingerprint. Changed or unavailable evidence invalidates the
 request. Use a new preview after invalidation. Denial skips the second probe.
 The decision records review only. No install, rollback or authentication runs.
+
+### Interrupted recovery drill
+
+Run `koios-sentinel recovery-drill` to exercise a process interruption with an
+isolated database, temporary fixture and synthetic decisions. The command
+returns the audit sequence and verification results before removing its
+temporary workspace. It never accepts a host file target or alters live
+approval and stop state. This tests file replacement recovery only.

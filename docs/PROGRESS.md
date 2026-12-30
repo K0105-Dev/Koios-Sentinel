@@ -197,3 +197,25 @@ APT metadata freshness, security classification, origin trust, restart impact
 and restoration remain unverified. This preview is simulation-only. Live
 execution grants, crash reconciliation for mutations and fresh OS authentication
 remain outstanding.
+
+## Initial daily service result and recovery drill
+
+The manually started daily service on 30 December 2026 ran from 11:20:36 to
+11:36:47 PST. Its invocation ID and report ID were verified locally against
+systemd and SQLite. Scope matched Downloads, /tmp and /var/tmp. The report
+predates automatic pilot tagging and stays separate from the rolling counter.
+It recorded 923 checked files among 1,031 discovered, zero detections and
+incomplete coverage. There were 108 ClamAV limit results plus 21 permission
+denials and two excluded special files. Signature age was 12.93 hours.
+Peak cgroup memory was 2,051,604,480 bytes with 485.7 CPU seconds and 970.9
+elapsed seconds. The service accepted exit 2 as expected for incomplete
+coverage. This does not establish timer catch-up.
+
+The disposable recovery drill interrupted a real child process after replacing
+a fixture file and before recording completion. Reopening SQLite revealed the
+applying phase, verified backup, changed target and persistent stop. The
+original claim could not be reused. A separate simulated decision covered the
+verified restoration. All 116 Python tests passed including concurrent claims,
+unknown state preservation and stop before apply. The journal currently covers
+only the isolated fixture. Real adapter recovery and disposable-system rollback
+validation are still required.
