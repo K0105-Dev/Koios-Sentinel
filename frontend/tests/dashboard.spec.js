@@ -131,3 +131,14 @@ test('mobile health view distinguishes unknown counters from zero', async ({page
   await expect(first).toContainText('large-app');
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
 });
+
+test('first incident alert links later evidence from another app', async ({page}) => {
+  await page.goto('/#token=fixture-session');
+  const row = page.getByRole('row').filter({hasText:'Application incident'}).filter({hasText:'urgent'});
+  await row.getByRole('button').click();
+  const timeline = page.getByRole('region', {name:'Incident timeline'});
+  await expect(timeline).toContainText('Fixture printer');
+  await expect(timeline).toContainText('Fixture sharing');
+  await timeline.getByRole('button', {name:'View evidence'}).click();
+  await expect(page.getByText('Selected scope: Fixture sharing', {exact:true})).toBeVisible();
+});

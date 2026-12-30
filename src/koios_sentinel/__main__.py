@@ -48,6 +48,12 @@ def main(argv=None):
     report = commands.add_parser('report', help='show a stored report')
     report.add_argument('id')
     report.add_argument('--redacted', action='store_true')
+    from .incidents import Incidents, KINDS
+    incident = commands.add_parser('diagnose', help='record a local failure and check for related incidents')
+    incident.add_argument('application')
+    incident.add_argument('symptom', choices=KINDS)
+    incident.add_argument('--dependency', help='local alias for a shared device or service')
+    commands.add_parser('failed-services', help='observe failed user services once')
     commands.add_parser('health', help='sample device sensors and application resources')
     commands.add_parser('inventory', help='record installed packages and cached update offers')
     commands.add_parser('watchdog', help='check scheduled workers for failures and inactivity')
@@ -142,6 +148,16 @@ def main(argv=None):
     try:
         store = Store(args.state_dir)
         policy = Policy(store)
+        if args.command in ('diagnose', 'failed-services'):
+            if store.setting('emergency_stop', False):
+                return 3
+            incidents = Incidents(store)
+            if args.command == 'diagnose':
+                result = incidents.record(args.application, args.symptom, args.dependency)
+            else:
+                result = incidents.poll()
+            print(json.dumps(result, indent=2))
+            return 1 if result.get('unverified') else 0
         if args.command in ('inventory', 'health'):
             if args.command == 'health':
                 from .health import collect

@@ -91,6 +91,11 @@ class Handler(BaseHTTPRequestHandler):
                 self.send_body(200, [redacted(r) for r in store.reports(100)])
             elif path.startswith('/api/reports/'):
                 report = store.get(path.removeprefix('/api/reports/'))
+                if report and report['event_type'] == 'incident':
+                    with store.connect() as db:
+                        report['related'] = [dict(id=row[0], app=row[1], observed=row[2]) for row in db.execute(
+                            'SELECT report, app, observed FROM incident_events WHERE incident=? ORDER BY observed DESC LIMIT 100',
+                            (report['incident_id'],))]
                 self.send_body(200 if report else 404, report or {'error': 'Report not found'})
             elif path == '/api/jobs':
                 self.send_body(200, self.server.jobs.status())

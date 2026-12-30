@@ -164,3 +164,23 @@ virtual display check opened the native popup. No live stop or resume action
 was issued against the running pilot. Login restart and user interaction still
 need verification. GTK 3 StatusIcon is deprecated and requires a compatible
 notification area. Wayland support remains unverified.
+
+## Local application incidents
+
+The user timer samples failed systemd user services every two minutes. An isolated
+transient service failure produced one report on first observation and none on
+the next poll. The test unit was cleared. The detector verifies invocation identity
+and current failed state. It skips Koios services covered by separate monitoring.
+A user service that recovers between polls can escape detection.
+
+Use `koios-sentinel diagnose printing discovery --dependency office-device` to
+record a symptom. Matching shared dependencies, down links and memory pressure
+can group related observations within a sliding ten-minute window. The dashboard
+links immutable reports and the first observation queues one alert. Each report
+queues aggregate review evidence. Tests cover privacy, unrelated incidents,
+outage grouping, expiry, service deduplication and timeline navigation.
+107 Python tests and 11 Chromium tests passed.
+
+Only failed user services are collected automatically here. Application-specific
+error hooks, DNS and firewall evidence, recovery actions and outcome verification
+remain outstanding. Grouping is provisional and never authorizes a repair.

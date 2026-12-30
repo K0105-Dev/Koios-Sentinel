@@ -68,6 +68,10 @@ with tempfile.TemporaryDirectory(prefix='koios-ui-test-') as temp:
         applications={'sample-app': dict(cpu_pct=12, rss_bytes=1048576, read_bytes=None, write_bytes=0),
                       'large-app': dict(cpu_pct=1, rss_bytes=2097152, read_bytes=1024, write_bytes=None)})
     store.save(finish_report(health))
+    from koios_sentinel.incidents import Incidents
+    incidents = Incidents(store, lambda: dict(network='link_up', memory_pressure=False))
+    incidents.record('Fixture printer', 'discovery', 'Shared device')
+    incidents.record('Fixture sharing', 'timeout', 'Shared device')
     weekly = Jobs(store, power=lambda: 'battery')
     weekly.configure([source])
     weekly.run()

@@ -1,0 +1,10 @@
+[Unit]
+Description=Check failed user services every two minutes
+
+[Timer]
+OnStartupSec=1min
+OnUnitActiveSec=2min
+AccuracySec=10s
+
+[Install]
+WantedBy=timers.target
