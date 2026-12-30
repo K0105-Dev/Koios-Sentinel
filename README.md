@@ -387,3 +387,15 @@ isolated database, temporary fixture and synthetic decisions. The command
 returns the audit sequence and verification results before removing its
 temporary workspace. It never accepts a host file target or alters live
 approval and stop state. This tests file replacement recovery only.
+
+### Linux desktop supervisor
+
+With Go 1.24 or newer, run `go -C service test ./...` and
+`go -C service build -o ../build/koios-service .`. Install the binary beside
+the application venv under `~/.local/share/koios-sentinel/` and copy
+`systemd/koios-sentinel-desktop.service.d/supervisor.conf` into the matching
+user unit drop-in directory. Reload the user manager and restart the desktop
+service. The supervisor starts only the fixed desktop worker and discards its
+private stdout. Removing this drop-in, reloading and restarting returns to
+direct worker startup. Reopen the dashboard from the tray after a restart
+to obtain a fresh session.

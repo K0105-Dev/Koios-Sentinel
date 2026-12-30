@@ -231,3 +231,14 @@ no duplicate. Temporary units, timer stamp and private state were removed.
 The test changes the calendar deadline, jitter, runtime paths and scan scope.
 It exercises timer restart inside a running user manager. A manager restart
 and seven daily pilot reports remain separate acceptance checks.
+
+## Linux Go supervisor
+
+Built the Linux desktop supervisor with the locally extracted Go 1.27.5 SDK.
+The Go tests exercise worker failure, fixed arguments and graceful shutdown.
+Installed the binary under the pilot application directory and applied the
+desktop unit drop-in. The refreshed service was active with zero automatic
+restarts, the tray reported embedding and unauthenticated status returned 401.
+The independent daily and watchdog timers stayed active. The Linux worker
+continues to provide dashboard, policy and notification logic. Windows service
+integration, installers and second-device acceptance remain outstanding.
