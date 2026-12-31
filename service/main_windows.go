@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"koios-sentinel/service/internal/defender"
+	"koios-sentinel/service/internal/runlock"
 )
 
 func stopped(path string) bool {
@@ -37,15 +38,23 @@ func execute() error {
 	switch os.Args[1] {
 	case "stop":
 		return os.WriteFile(stop, []byte("paused"), 0600)
-	case "resume":
+	case "resume", "scan":
+	default:
+		return errors.New("unknown operation")
+	}
+	// Stop must always be able to signal an active scan. Resume may only
+	// clear the marker after that scan has finished writing its report.
+	lock, err := runlock.Acquire(filepath.Join(state, "worker.lock"))
+	if err != nil {
+		return fmt.Errorf("cannot acquire worker lock; wait for active scans to exit: %w", err)
+	}
+	defer lock.Close()
+	if os.Args[1] == "resume" {
 		err := os.Remove(stop)
 		if os.IsNotExist(err) {
 			return nil
 		}
 		return err
-	case "scan":
-	default:
-		return errors.New("unknown operation")
 	}
 	if stopped(stop) {
 		return nil

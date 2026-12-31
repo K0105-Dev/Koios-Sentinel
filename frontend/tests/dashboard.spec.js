@@ -311,3 +311,28 @@ test('definition review is read-only and drops outdated evidence', async ({page}
   await expect(panel.getByRole('alert')).toContainText('Definitions changed.');
   await expect(panel).not.toContainText('Startup disabled');
 });
+
+test('Windows scan stop is immediate and resume requires confirmation', async ({page}) => {
+  let stopped = false;
+  const actions = [];
+  await page.route('**/api/status', route => route.fulfill({json:{
+    defender_controls:true, emergency_stop:stopped, diagnostics_available:false
+  }}));
+  await page.route('**/api/defender-control', route => {
+    const {action} = route.request().postDataJSON();
+    actions.push(action);
+    stopped = action === 'stop';
+    return route.fulfill({json:{emergency_stop:stopped}});
+  });
+  await page.goto('/#token=fixture-session');
+  const panel = page.getByRole('region', {name:'Defender scan controls'});
+  await panel.getByText('Emergency stop').click();
+  await expect(panel.getByText('Resume scans')).toBeVisible();
+  page.once('dialog', dialog => dialog.dismiss());
+  await panel.getByText('Resume scans').click();
+  expect(actions).toEqual(['stop']);
+  page.once('dialog', dialog => dialog.accept());
+  await panel.getByText('Resume scans').click();
+  await expect(panel.getByText('Emergency stop')).toBeVisible();
+  expect(actions).toEqual(['stop', 'resume']);
+});

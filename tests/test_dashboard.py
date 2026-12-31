@@ -167,6 +167,28 @@ class DashboardTests(unittest.TestCase):
         self.store.set_setting('emergency_stop', True)
         self.assertEqual(recheck()[0], 409)
 
+    def test_defender_controls_only_in_windows_viewer(self):
+        from unittest.mock import patch
+        def post(action, auth=True, **extra):
+            return self.request('/api/defender-control', method='POST', auth=auth,
+                headers={'Content-Type':'application/json'},
+                data=json.dumps(dict(action=action) | extra).encode())[0]
+        self.assertEqual(post('stop'), 405)
+        self.server.defender_state = self.store.directory
+        marker = self.store.directory / 'stopped'
+        self.assertEqual(post('stop', False), 401)
+        self.assertEqual(post('scan'), 400)
+        self.assertEqual(post('stop', path='/tmp'), 400)
+        self.assertFalse(marker.exists())
+        self.assertEqual(post('stop'), 200)
+        self.assertTrue(marker.exists())
+        with patch.object(Path, 'open', side_effect=PermissionError):
+            self.assertEqual(post('resume'), 409)
+        self.assertTrue(marker.exists())
+        self.assertEqual(post('resume'), 200)
+        self.assertFalse(marker.exists())
+        self.assertEqual([entry['details']['action'] for entry in self.server.policy.history()], ['resume', 'stop'])
+
     def test_offline_endpoints_and_no_mutation(self):
         for path in ('reports', 'reviews', 'audit', 'holds', 'alerts'):
             self.assertEqual(json.loads(self.request('/api/' + path)[1]), [])

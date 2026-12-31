@@ -91,6 +91,29 @@ function IncidentEvidence({report, disabled, onReport}) {
   </section>;
 }
 
+function DefenderControls({stopped, refresh}) {
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+  async function change() {
+    if (stopped && !window.confirm('Allow Koios to run scheduled Defender scans again?')) return;
+    setBusy(true);
+    setError('');
+    try {
+      await api('defender-control', {method:'POST', body:JSON.stringify({action:stopped ? 'resume' : 'stop'})});
+      await refresh();
+    } catch (e) { setError(e.message); }
+    finally { setBusy(false); }
+  }
+  return <section className="panel" aria-label="Defender scan controls">
+    <div className="panel-heading"><h2>Koios scans</h2>
+      <button disabled={busy} onClick={change}>{stopped ? 'Resume scans' : 'Emergency stop'}</button>
+    </div>
+    <p>{stopped ? 'Wait for active scans to exit before resuming.' :
+      'Stop current and scheduled Koios scans. Windows real-time protection stays unchanged.'}</p>
+    {error && <p role="alert">{error}</p>}
+  </section>;
+}
+
 function App() {
   const [data, setData] = useState(null);
   const [error, setError] = useState('');
@@ -139,6 +162,7 @@ function App() {
       <header><div><p className="eyebrow">DEVICE SECURITY / OVERVIEW</p><h1>{tab === 'scans' ? 'Know what was checked.' : tab === 'reviews' ? 'Evidence before action.' : tab === 'pilot' ? 'Daily scan coverage' : 'A record of every decision.'}</h1><p className="subtitle">{tab === 'scans' ? 'Coverage, findings, and uncertainty — in one place.' : 'Observation mode keeps changes under your control.'}</p></div><button className="refresh" onClick={refresh} disabled={loading}>{loading ? 'Refreshing…' : 'Refresh'}</button></header>
       {error && <div role="alert" className="error">{error}{data && ' · Displaying previously loaded data.'}</div>}
       {(data?.status.emergency_stop || data?.status.maintenance_mode) && <div className="notice">{data.status.emergency_stop ? 'Emergency stop is active.' : 'Maintenance mode is active.'} New scans are paused. Existing reports remain available.</div>}
+      {data?.status.defender_controls && <DefenderControls stopped={data.status.emergency_stop} refresh={refresh}/>}
       <section className="metrics" aria-label="Overview">
         <div><span>OPERATING MODE</span><strong>Observation</strong><small>No automated changes</small></div>
         <div><span>URGENT REPORTS</span><strong className={urgent ? 'danger-text' : ''}>{urgent}</strong><small>Among the latest 100 reports</small></div>

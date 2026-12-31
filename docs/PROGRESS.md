@@ -577,3 +577,14 @@ duplicate ingestion checks. Go tests, Windows fixture cross-compilation,
 ZIP viewer and isolated Tk popup tests passed. Workflow YAML and paths
 were checked locally. No workflow was pushed or dispatched. The Windows
 executable, real Defender and Windows task registration still need native tests.
+
+### Windows worker exclusion and stop controls
+
+Added a process lock to prevent overlapping workers and a quick resume
+from clearing an unobserved stop. Added authenticated dashboard controls
+with explicit resume confirmation. Go tests, 183 Python tests and 22
+browser tests passed. Rebuilt the ZIP and verified its dashboard against
+the Linux host build of the worker, including stop across launches,
+resume, active scan cancellation and duplicate import. The PowerShell
+simulation passed. The Windows-specific exclusive handle and dashboard
+sharing violation check await the native workflow.

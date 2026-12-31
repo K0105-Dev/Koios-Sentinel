@@ -18,6 +18,7 @@ class DashboardServer(ThreadingHTTPServer):
 
     def __init__(self, store, port=8765, token=None, web_root=None, defender_state=None):
         self.store = store
+        self.control_lock = Lock()
         self.preview_lock = Lock()
         self.recheck_lock = Lock()
         self.policy = Policy(store)
@@ -88,7 +89,8 @@ class Handler(BaseHTTPRequestHandler):
                 return
             store = self.server.store
             if path == '/api/status':
-                self.send_body(200, {'mode': 'observation', 'diagnostics_available': self.server.defender_state is None,
+                self.send_body(200, {'mode': 'observation', 'defender_controls': self.server.defender_state is not None,
+                    'diagnostics_available': self.server.defender_state is None,
                     'emergency_stop': ((self.server.defender_state / 'stopped').exists()
                         if self.server.defender_state is not None else store.setting('emergency_stop', False)),
                     'maintenance_mode': store.setting('maintenance_mode', False),
@@ -151,7 +153,8 @@ class Handler(BaseHTTPRequestHandler):
         path = unquote(urlsplit(self.path).path)
         diagnose = path in ('/api/diagnose', '/api/recheck') and self.server.defender_state is None
         preview = path in ('/api/update-preview', '/api/definition-preview') and self.server.defender_state is None
-        if not diagnose and not preview and not path.startswith('/api/alerts/'):
+        control = path == '/api/defender-control' and self.server.defender_state is not None
+        if not control and not diagnose and not preview and not path.startswith('/api/alerts/'):
             self.send_body(405, {'error': 'No host-changing endpoint is available'})
             return
         if self.headers.get('Content-Type') != 'application/json' or self.headers.get('Transfer-Encoding'):
@@ -164,6 +167,28 @@ class Handler(BaseHTTPRequestHandler):
                 return
             self.connection.settimeout(5)
             body = json.loads(self.rfile.read(length))
+            if control:
+                if not isinstance(body, dict) or set(body) != {'action'} or body['action'] not in ('stop', 'resume'):
+                    raise ValueError('Choose stop or resume')
+                with self.server.control_lock:
+                    state = self.server.defender_state
+                    marker = state / 'stopped'
+                    stopping = body['action'] == 'stop'
+                    try:
+                        if stopping:
+                            marker.touch(exist_ok=True)
+                        else:
+                            # Windows refuses this open while the Go worker holds a nonshared handle.
+                            with (state / 'worker.lock').open('ab'):
+                                marker.unlink(missing_ok=True)
+                    except OSError:
+                        self.send_body(409, {'error': 'Could not set the stop marker.' if stopping else
+                                             'Could not resume. Wait for active scans to exit and check state permissions.'})
+                        return
+                    with self.server.store.connect() as db:
+                        self.server.policy._audit(db, 'defender_control', details=body)
+                    self.send_body(200, {'emergency_stop': stopping})
+                return
             if preview:
                 from .updates import inventory_preview, inventory_definition_preview
                 definitions = path == '/api/definition-preview'

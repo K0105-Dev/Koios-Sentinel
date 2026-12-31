@@ -700,3 +700,16 @@ check the retry limit, interruption during a scan, persistence of the stop
 flag, resume and report ingestion. On Windows this runs the packaged EXE.
 On Linux it builds the same entry point for the host. Neither run establishes
 real Defender coverage or verifies Task Scheduler on a second laptop.
+
+## Windows emergency stop
+
+Use the worker and viewer from the same release. In the local Windows
+dashboard, **Emergency stop** signals an active Koios scan to halt and
+blocks new scans across launches. This leaves Windows real-time protection
+unchanged. Wait for the worker to exit, then select **Resume scans** and
+confirm. Resume allows the next scheduled run. It does not start a scan.
+
+The worker holds an exclusive handle to `state/worker.lock` during a scan.
+Overlapping scans and early resume attempts are refused. The file remains
+after exit and does not need removal. The dashboard logs successful
+control requests in the activity log.

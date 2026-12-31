@@ -45,7 +45,37 @@ with tempfile.TemporaryDirectory(prefix='koios worker ') as folder:
     def events():
         return {p.stem: json.loads(p.read_bytes()) for p in reports.glob('*.json')}
 
-    invoke('stop')
+    def dashboard_control(action, expected=200):
+        subprocess.run([sys.executable, '-I', '-S', '-c', """
+import sys
+sys.path.insert(0, '.')
+from pathlib import Path
+from threading import Thread
+from urllib.request import Request, urlopen
+from urllib.error import HTTPError
+from koios_sentinel.dashboard import DashboardServer
+from koios_sentinel.store import Store
+import json
+state = Path('local/Koios Sentinel/state')
+with DashboardServer(Store(state), port=0, defender_state=state) as server:
+    thread = Thread(target=server.serve_forever, daemon=True)
+    thread.start()
+    try:
+        request = Request(server.origin + '/api/defender-control',
+            headers={'Authorization':'Bearer ' + server.token, 'Content-Type':'application/json'},
+            data=json.dumps({'action':sys.argv[1]}).encode())
+        try:
+            with urlopen(request, timeout=4) as response:
+                status = response.status
+        except HTTPError as exc:
+            status = exc.code
+        assert status == int(sys.argv[2]), status
+    finally:
+        server.shutdown()
+        thread.join()
+""", action, str(expected)], cwd=root, check=True, timeout=10)
+
+    dashboard_control('stop')
     invoke('scan')
     assert (state / 'stopped').is_file() and not events()
     invoke('resume')
@@ -63,12 +93,20 @@ with tempfile.TemporaryDirectory(prefix='koios worker ') as folder:
                 if proc.poll() is not None or time.monotonic() > deadline:
                     raise RuntimeError('Worker did not reach the blocking fixture')
                 time.sleep(.05)
+            for operation in ('scan', 'resume'):
+                blocked = subprocess.run([worker, operation], env=env, cwd=root, capture_output=True, timeout=5)
+                assert blocked.returncode != 0 and b'cannot acquire worker lock' in blocked.stderr
+            if native:
+                dashboard_control('resume', 409)
             invoke('stop')
             assert proc.wait(timeout=8) == 0
         finally:
             if proc.poll() is None:
                 proc.kill()
     invoke('scan')
+    assert (state / 'stopped').is_file()
+    dashboard_control('resume')
+    assert not (state / 'stopped').exists()
     final = events()
     assert len(final) == 4 and not list(reports.glob('pending-*'))
     interrupted, = final.keys() - first.keys()
