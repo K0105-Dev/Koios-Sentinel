@@ -418,3 +418,10 @@ timeline, highlights changes and rechecks the current user service state
 where applicable. Emergency stop, concurrent requests, grouping expiry,
 privacy and immutable reports are covered. 145 Python and 16 browser tests
 passed. Application-level recovery verification is still pending.
+
+## Local printing evidence
+
+Printing discovery and retries now compare CUPS queue acceptance. The
+pilot scheduler returned no configured destinations. Tests simulated a
+queue changing from rejecting to accepting jobs. Physical printer status
+and job completion are unverified. 148 Python and 17 browser tests passed.

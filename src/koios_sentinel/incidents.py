@@ -7,6 +7,7 @@ import re
 
 from .events import new_report, finish_report
 from .scanner import utcnow
+from .printing import queue_status
 from .system_snapshot import command
 
 KINDS = ('discovery', 'connection', 'timeout', 'unexpected_exit', 'failed_service', 'permission_denied')
@@ -86,6 +87,10 @@ def correlation(app, kind, dependency, facts):
         if result == 'oom-kill' and facts.get('memory_pressure'):
             return ['exit', 'memory_pressure'], SERVICE_RESULTS[result] + ' Available system memory is also low.'
         return [app, kind, result], SERVICE_RESULTS[result]
+    if facts.get('print_queue') == 'no_configured_queues':
+        return ['printing', 'no_queues'], 'The local print scheduler has no configured queues.'
+    if facts.get('print_queue') == 'rejecting_jobs':
+        return ['printing', 'rejecting', dependency], 'The matching local print queue is rejecting jobs.'
     if kind in NETWORK and facts['network'] == 'links_down':
         return ['network', 'links_down'], 'All observed links are down. A wider outage is possible.'
     if kind == 'discovery' and facts.get('discovery_service') == 'failed':
@@ -123,6 +128,8 @@ class Incidents:
                 if db.execute('SELECT 1 FROM incident_events WHERE source_id=?', (source_id,)).fetchone():
                     return None
         facts = dict(self.probe())
+        if app == 'Printing' and kind == 'discovery':
+            facts['print_queue'] = queue_status(dependency)
         if kind == 'failed_service' and service_fields is not None:
             facts['service_state'] = 'failed'
             facts.update(service_evidence(service_fields))
@@ -158,6 +165,8 @@ class Incidents:
         report['coverage'].update(discovered=len(facts), checked=sum(v is not None for v in facts.values()))
         report['skipped'] = [dict(path=k, reason='Evidence unavailable') for k,v in facts.items() if v is None]
         report['limitations'] = ['A configured resolver or route does not establish reachability. No DNS query, firewall decision or crash dump was collected. No repair was attempted.']
+        if 'print_queue' in facts:
+            report['limitations'].append('The alias is matched against local CUPS queue names. Queue acceptance cannot verify printer reachability or successful printing. No job was submitted.')
         return report
 
     def recheck(self, identifier, runner=command):
@@ -169,6 +178,8 @@ class Incidents:
             raise ValueError('Choose a local incident report')
         app = previous['application']
         facts = dict(self.probe())
+        if app == 'Printing' and previous['symptom'] == 'discovery':
+            facts['print_queue'] = queue_status(previous['dependency'])
         if previous['symptom'] == 'failed_service' and re.fullmatch(
                 r'[a-zA-Z0-9][a-zA-Z0-9_.@:-]{0,240}\.service', app):
             result = runner(['/usr/bin/systemctl', '--user', 'show', app,
@@ -182,6 +193,8 @@ class Incidents:
                 if state == 'failed':
                     facts.update(service_evidence(fields))
         report = self._observation(app, previous['symptom'], previous['dependency'], facts)
+        if facts.get('print_queue') in ('no_configured_queues', 'rejecting_jobs', 'no_matching_queue'):
+            report['findings'].append(dict(kind='printing', summary='No matching local queue accepting jobs was found.'))
         if facts.get('service_state') == 'failed':
             report['findings'].append(dict(kind='failed_service', summary='The user service is still failed.'))
         elif facts.get('network') == 'links_down':

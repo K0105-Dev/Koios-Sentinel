@@ -558,3 +558,12 @@ timeline preserves the earlier report and shows changed readings. A recheck
 does not extend the ten-minute grouping window or create a new alert.
 It cannot confirm recovery of the original operation. It never replays
 that operation, contacts the device alias or restarts the service.
+
+### Local print queue checks
+
+Select **Printing** under **Missing a device or shared service?** and enter
+the CUPS queue name as the alias. Koios reads queue acceptance from the local
+CUPS socket and matches the name in memory. Retry diagnostics repeats the
+lookup. A queue can accept jobs even when the physical printer is offline.
+No print job is submitted. The alias is never passed to lpstat. A missing
+client or unrecognized response leaves the check unavailable.

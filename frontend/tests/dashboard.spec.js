@@ -219,3 +219,12 @@ test('service incident renders numeric exit evidence', async ({page}) => {
   await expect(checks).toContainText('exit code');
   await expect(checks).toContainText('42');
 });
+
+test('printing diagnosis explains the limits of local queue evidence', async ({page}) => {
+  await page.goto('/#token=fixture-session');
+  await page.getByText('Missing a device or shared service?').click();
+  await page.getByLabel('Device alias').fill('ExampleQueue');
+  await page.getByRole('button',{name:'Diagnose now'}).click();
+  await expect(page.getByRole('region',{name:'Local diagnostic checks'})).toContainText('Local print queue');
+  await expect(page.getByRole('region',{name:'Report details'})).toContainText('No job was submitted');
+});
