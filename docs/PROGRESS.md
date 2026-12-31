@@ -528,3 +528,11 @@ The live journal returned zero matches for a documentation address.
 Synthetic records verified outbound filtering and IPv6 normalization.
 175 Python and 20 browser tests passed. Application attribution and
 privileged firewall changes remain unimplemented.
+
+### Static hostname checks
+
+Device diagnostics and retries now compare hostname aliases with local
+hosts entries and count UFW blocks for matching addresses. Missing entries
+combined with absent nameserver configuration produce a diagnostic hint.
+The installed check found two localhost addresses. No network lookup was
+performed. 178 Python and 20 browser tests passed.

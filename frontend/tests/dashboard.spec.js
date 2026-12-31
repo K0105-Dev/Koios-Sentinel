@@ -155,12 +155,13 @@ test('diagnose a missing device and inspect local evidence', async ({page}) => {
   await page.goto('/#token=fixture-session');
   await page.getByText('Missing a device or shared service?').click();
   await page.getByLabel('Affected service').selectOption({label:'File sharing'});
-  await page.getByLabel('Device alias').fill('Office NAS');
+  await page.getByLabel('Device alias').fill('localhost');
   await page.getByRole('button',{name:'Diagnose now'}).click();
   const checks = page.getByRole('region',{name:'Local diagnostic checks'});
   await expect(checks).toContainText('DNS resolver configured');
   await expect(checks).toContainText('Avahi discovery service');
-  await expect(page.getByRole('region',{name:'Incident timeline'})).toContainText('Office NAS');
+  await expect(page.getByRole('region',{name:'Incident timeline'})).toContainText('localhost');
+  await expect(checks).toContainText('Matching addresses in /etc/hosts');
   await checks.getByRole('button',{name:'Retry diagnostics'}).click();
   await expect(page.getByRole('region',{name:'Incident timeline'})).toContainText('File sharing · Recheck');
   await expect(page.getByText(/This recheck cannot confirm/).first()).toBeVisible();

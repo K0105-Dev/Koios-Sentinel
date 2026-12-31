@@ -56,14 +56,41 @@ def evidence(sysroot=Path('/sys'), proc=Path('/proc'), resolver=Path('/etc/resol
     return facts
 
 
-def firewall_evidence(dependency, runner=command):
-    """Match literal peers locally without passing user input to journalctl."""
+def peer_evidence(dependency, runner=command, hosts=Path('/etc/hosts')):
+    """Check static mappings only. Never submit the alias to a resolver."""
     if not dependency or '%' in dependency:
         return {}
     try:
         peer = ipaddress.ip_address(dependency)
     except ValueError:
+        pass
+    else:
+        return outbound_blocks({peer}, runner)
+    name = dependency.removesuffix('.').lower()
+    if not dependency.isascii() or len(name) > 253 or not all(
+            re.fullmatch(r'[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?', label)
+            for label in name.split('.')):
         return {}
+    peers = set()
+    try:
+        with hosts.open('rb') as stream:
+            data = stream.read(1048577)
+        if len(data) > 1048576 or b'\x00' in data:
+            return {'hosts_addresses': None}
+        for line in data.splitlines():
+            fields = line.partition(b'#')[0].lower().split()
+            if any(alias.removesuffix(b'.') == name.encode('ascii') for alias in fields[1:]):
+                peers.add(ipaddress.ip_address(fields[0].decode('ascii')))
+    except (OSError, ValueError):
+        return {'hosts_addresses': None}
+    facts = {'hosts_addresses': len(peers)}
+    if peers:
+        facts.update(outbound_blocks(peers, runner))
+    return facts
+
+
+def outbound_blocks(peers, runner):
+    """Match literal peers locally without passing user input to journalctl."""
     result = runner(['/usr/bin/journalctl', '-k', '--since=-10min', '--grep=^\\[UFW BLOCK\\]',
                      '--output=json', '--output-fields=MESSAGE', '--no-pager', '-n', '256'])
     unavailable = {'ufw_outbound': None}
@@ -79,14 +106,14 @@ def firewall_evidence(dependency, runner=command):
             header = message.split(' [', 1)[0]
             fields = dict(part.split('=', 1) for part in header.split() if '=' in part)
             destination = ipaddress.ip_address(fields['DST'])
-            if not fields['IN'] and fields['OUT'] and destination == peer:
+            if not fields['IN'] and fields['OUT'] and destination in peers:
                 matches += 1
         except (KeyError, TypeError, ValueError):
             return unavailable
     return {'ufw_outbound': matches}
 
 
-BLOCK_NOTE = 'Recent UFW logs show outbound blocks to this address. The sending application is unknown.'
+BLOCK_NOTE = 'Recent UFW logs show outbound blocks to a matching address. The sending application is unknown.'
 
 
 SERVICE_RESULTS = {
@@ -114,6 +141,14 @@ def service_evidence(fields):
     return facts
 
 
+RESOLVER_NOTE = ('No matching hosts entry or nameserver in /etc/resolv.conf. '
+                 'Check name resolution settings. Other discovery methods may still work.')
+
+
+def missing_name_sources(facts):
+    return facts.get('hosts_addresses') == 0 and facts.get('resolver_configured') is False
+
+
 def correlation(app, kind, dependency, facts):
     if kind == 'failed_service' and facts.get('service_result') in SERVICE_RESULTS:
         result = facts['service_result']
@@ -130,6 +165,8 @@ def correlation(app, kind, dependency, facts):
         return ['service', 'avahi'], 'The local mDNS discovery service failed. Devices using other discovery methods may be unaffected.'
     if kind in NETWORK and facts.get('ufw_outbound'):
         return ['ufw', dependency], BLOCK_NOTE
+    if kind in NETWORK and missing_name_sources(facts):
+        return ['name_configuration', dependency], RESOLVER_NOTE
     if kind in NETWORK and dependency:
         return ['dependency', dependency], 'Failures may share a dependency. The cause is unconfirmed.'
     if kind == 'permission_denied':
@@ -164,7 +201,7 @@ class Incidents:
                     return None
         facts = dict(self.probe())
         if kind in NETWORK and app != 'Printing':
-            facts.update(firewall_evidence(dependency))
+            facts.update(peer_evidence(dependency))
         if app == 'Printing' and kind == 'discovery':
             facts['print_queue'] = queue_status(dependency)
         if kind == 'failed_service' and service_fields is not None:
@@ -202,6 +239,8 @@ class Incidents:
         report['coverage'].update(discovered=len(facts), checked=sum(v is not None for v in facts.values()))
         report['skipped'] = [dict(path=k, reason='Evidence unavailable') for k,v in facts.items() if v is None]
         report['limitations'] = ['A configured resolver or route does not establish reachability. No DNS query was sent or crash dump collected. No repair was attempted.']
+        if 'hosts_addresses' in facts:
+            report['limitations'].append('Only /etc/hosts was checked for this name. A missing entry does not indicate a DNS failure. Firewall counts include all matching addresses.')
         if 'ufw_outbound' in facts:
             report['limitations'].append('Only the latest 256 visible UFW block records from the last ten minutes are checked. A zero count cannot rule out a firewall block.')
         if 'print_queue' in facts:
@@ -218,7 +257,7 @@ class Incidents:
         app = previous['application']
         facts = dict(self.probe())
         if previous['symptom'] in NETWORK and app != 'Printing':
-            facts.update(firewall_evidence(previous['dependency'], runner))
+            facts.update(peer_evidence(previous['dependency'], runner))
         if app == 'Printing' and previous['symptom'] == 'discovery':
             facts['print_queue'] = queue_status(previous['dependency'])
         if previous['symptom'] == 'failed_service' and re.fullmatch(
@@ -242,6 +281,8 @@ class Incidents:
             report['findings'].append(dict(kind='links_down', summary='All observed network links are down.'))
         if facts.get('ufw_outbound'):
             report['findings'].append(dict(kind='firewall', summary=BLOCK_NOTE))
+        if missing_name_sources(facts):
+            report['findings'].append(dict(kind='resolution', summary=RESOLVER_NOTE))
         before = previous['evidence']
         changes = {k: before[k] for k in facts if k in before and facts[k] != before[k]}
         report.update(incident_id=previous['incident_id'], recheck_of=identifier, previous_values=changes)

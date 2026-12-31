@@ -4,7 +4,7 @@ import tempfile
 import unittest
 from unittest.mock import Mock, patch
 
-from koios_sentinel.incidents import Incidents, firewall_evidence
+from koios_sentinel.incidents import Incidents, peer_evidence
 from koios_sentinel.store import Store, redacted
 
 
@@ -20,20 +20,20 @@ class FirewallTests(unittest.TestCase):
             'IN=eth0 OUT=eth1 DST=2001:db8::1',
             'IN= OUT=eth0 DST=2001:db8::11',
             'IN= OUT=eth0 DST=::1 PROTO=ICMP [SRC=::1 DST=2001:db8::1 ]'))
-        self.assertEqual(firewall_evidence('2001:0db8::1', runner), {'ufw_outbound': 1})
+        self.assertEqual(peer_evidence('2001:0db8::1', runner), {'ufw_outbound': 1})
         self.assertNotIn('2001:', str(runner.call_args))
-        for alias in (None, 'printer.local', 'fe80::1%eth0', '--help'):
-            self.assertEqual(firewall_evidence(alias, runner), {})
+        for alias in (None, 'printer name', 'fe80::1%eth0', '--help'):
+            self.assertEqual(peer_evidence(alias, runner), {})
         runner.assert_called_once()
 
     def test_no_access_empty_or_invalid_is_unknown(self):
         for result in (dict(ok=False), journal(), journal('IN= OUT=eth0'), dict(ok=True, text='invalid')):
-            self.assertEqual(firewall_evidence('192.0.2.1', lambda argv: result), {'ufw_outbound': None})
+            self.assertEqual(peer_evidence('192.0.2.1', lambda argv: result), {'ufw_outbound': None})
 
     def test_recheck_retains_history_without_leaking_journal(self):
         with tempfile.TemporaryDirectory() as tmp:
             inc = Incidents(Store(Path(tmp)), lambda: dict(network='link_up', memory_pressure=False))
-            with patch('koios_sentinel.incidents.firewall_evidence', return_value={'ufw_outbound':1}):
+            with patch('koios_sentinel.incidents.peer_evidence', return_value={'ufw_outbound':1}):
                 first = inc.record('File sharing', 'connection', '192.0.2.1')
             self.assertIn('sending application is unknown', first['findings'][0]['summary'])
             self.assertNotIn('192.0.2.1', json.dumps(redacted(first)))
@@ -41,3 +41,43 @@ class FirewallTests(unittest.TestCase):
             self.assertEqual(again['previous_values']['ufw_outbound'], 1)
             self.assertEqual(again['evidence']['ufw_outbound'], 0)
             self.assertNotIn('private0', json.dumps(again))
+
+    def test_hosts_aliases_are_exact_and_addresses_stay_local(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            hosts = Path(tmp) / 'hosts'
+            hosts.write_text('192.0.2.1 server NAS.local # comment\n'
+                             '192.0.2.1 nas.local\n2001:db8::1 nas.local.\n'
+                             '192.0.2.2 other # nas.local\n')
+            runner = Mock(return_value=journal('IN= OUT=eth0 DST=192.0.2.1',
+                                               'IN= OUT=eth0 DST=2001:db8::1',
+                                               'IN= OUT=eth0 DST=192.0.2.2'))
+            self.assertEqual(peer_evidence('Nas.Local.', runner, hosts),
+                             {'hosts_addresses': 2, 'ufw_outbound': 2})
+            for name in ('nas', 'comment', 'notnas.local'):
+                self.assertEqual(peer_evidence(name, runner, hosts), {'hosts_addresses': 0})
+            runner.assert_called_once()
+            for secret in ('nas.local', '192.0.2.1', '2001:db8::1'):
+                self.assertNotIn(secret, str(runner.call_args).lower())
+
+    def test_unavailable_hosts_never_falls_back_to_network(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            hosts = Path(tmp) / 'hosts'
+            runner = Mock()
+            for data in (None, b'invalid nas', b'192.0.2.1 nas\x00', b' ' * 1048577):
+                if data:
+                    hosts.write_bytes(data)
+                self.assertEqual(peer_evidence('nas', runner, hosts), {'hosts_addresses': None})
+            runner.assert_not_called()
+
+    def test_missing_nameserver_requires_confirmed_absence_of_mapping(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            inc = Incidents(Store(Path(tmp)), lambda: dict(network='link_up', resolver_configured=False))
+            with patch('koios_sentinel.incidents.peer_evidence',
+                       side_effect=[{'hosts_addresses': None}, {'hosts_addresses': 0}, {'hosts_addresses': 1}]):
+                first = inc.record('File sharing', 'discovery', 'nas')
+                self.assertNotIn('nameserver', str(first['findings']))
+                second = inc.recheck(first['id'])
+                self.assertIn('nameserver', str(second['findings']))
+                third = inc.recheck(second['id'])
+                self.assertNotIn('nameserver', str(third['findings']))
+                self.assertEqual(third['previous_values']['hosts_addresses'], 0)

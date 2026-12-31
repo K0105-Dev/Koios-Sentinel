@@ -50,7 +50,7 @@ function Discovery({disabled, onReport}) {
   }
   return <details className="panel discovery">
     <summary>Missing a device or shared service?</summary>
-    <p>Check local network and discovery settings. Use the same alias for related failures. The alias stays local and is never contacted. Enter an IP address to check recent outbound UFW blocks. For printing, enter the local CUPS queue name to check whether it accepts jobs.</p>
+    <p>Check local network and discovery settings. Use the same alias for related failures. The alias stays local and is never contacted. Enter an IP address or a name from /etc/hosts to check recent outbound UFW blocks. For printing, enter the local CUPS queue name to check whether it accepts jobs.</p>
     <form className="record-controls" onSubmit={diagnose}>
       <select name="application" aria-label="Affected service"><option>Printing</option><option>File sharing</option><option>Other device</option></select>
       <input name="dependency" aria-label="Device alias" placeholder="Device alias" required maxLength={80}/>
@@ -74,6 +74,7 @@ function IncidentEvidence({report, disabled, onReport}) {
     finally { setBusy(false); }
   }
   const labels = {network:'Network link', memory_pressure:'Memory pressure', resolver_configured:'DNS resolver configured', ipv4_default_route:'IPv4 default route', discovery_service:'Avahi discovery service'};
+  if ('hosts_addresses' in facts) labels.hosts_addresses = 'Matching addresses in /etc/hosts';
   if ('ufw_outbound' in facts) labels.ufw_outbound = 'Outbound UFW blocks to peer (10 min)';
   if ('print_queue' in facts) labels.print_queue = 'Local print queue';
   if ('service_state' in facts) labels.service_state = 'Current user service state';
