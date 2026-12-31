@@ -71,7 +71,8 @@ def plan(store, report_id=None, finding=None, restore=None):
             raise ValueError('Private state and quarantine directories required')
     if restore is None:
         action = quarantine_preview(store, report_id, finding)
-        params = dict(action.parameters, adapter='owner_file_move', simulation_only=False, destination_mode='0400')
+        params = dict(action.parameters, adapter='owner_file_move', simulation_only=False, destination_mode='0400',
+                      preparation='Restrict the source to owner-read-only before moving. An interruption may leave it read-only in Downloads.')
         target = Path(action.target)
         destination = Path(params['destination'])
         action = replace(action, parameters=params, reason='Move this detection into private quarantine')
@@ -144,11 +145,26 @@ def move(action):
                 rename = getattr(ctypes.CDLL(None, use_errno=True), 'renameat2', None)
                 if rename is None:
                     raise ValueError('Atomic no-overwrite rename is unavailable')
+                if action.operation == 'quarantine':
+                    # Do not publish executable bytes in the vault, even briefly.
+                    try:
+                        os.stat(dest.name, dir_fd=dst, follow_symlinks=False)
+                    except FileNotFoundError:
+                        pass
+                    else:
+                        raise FileExistsError('Destination occupied')
+                    os.fchmod(fd, 0o400)
+                    os.fsync(fd)
+                    prepared = identity(os.fstat(fd))
+                    if (prepared != dict(expected, mode=0o400, ctime_ns=prepared['ctime_ns'])
+                            or identity(os.stat(source.name, dir_fd=src, follow_symlinks=False)) != prepared):
+                        raise ValueError('Source changed while restricting access')
                 if rename(src, os.fsencode(source.name), dst, os.fsencode(dest.name), 1):  # RENAME_NOREPLACE
                     raise OSError(ctypes.get_errno(), 'Atomic move refused')
                 if not os.path.samestat(os.fstat(fd), os.stat(dest.name, dir_fd=dst, follow_symlinks=False)):
                     raise ValueError('Moved file identity mismatch')
-                os.fchmod(fd, int(params['destination_mode'], 8))
+                if action.operation == 'restore':
+                    os.fchmod(fd, 0o600)
                 for handle in (fd, dst, src):
                     os.fsync(handle)
         finally:
@@ -179,6 +195,8 @@ def apply(store, identifier, fingerprint):
     with store.connect() as db:
         db.execute('BEGIN IMMEDIATE')
         check_controls(db)
+        if request['expires_at'] <= utcnow():
+            raise ValueError('Approval expired before the move')
         if not db.execute("SELECT 1 FROM file_moves WHERE id=? AND phase='applying'", (identifier,)).fetchone():
             raise ValueError('Move already reconciled')
         move(action)
@@ -202,8 +220,20 @@ def reconcile(db, identifier, action):
         raise ValueError('Move already reconciled')
     if phase == 'restored':
         db.execute("UPDATE file_moves SET phase='returned',updated=? WHERE id=?", (utcnow(), params['original']))
-    Policy._audit(db, 'file_move_' + phase, identifier)
-    return dict(id=identifier, phase=phase)
+    result = dict(id=identifier, phase=phase)
+    if phase == 'review_required':
+        result['source_state'] = 'unknown'
+        try:
+            source = Path(action.target)
+            current = identity(source.lstat())
+            if all(current[k] == params['identity'][k] for k in ('device','inode','size','uid','gid','mtime_ns')):
+                verify_file(source, current, params['sha256'])
+                result['source_state'] = 'verified'
+                result['source_mode'] = format(current['mode'], '04o')
+        except (OSError, ValueError):
+            pass
+    Policy._audit(db, 'file_move_' + phase, identifier, result)
+    return result
 
 
 def inspect_moves(store):

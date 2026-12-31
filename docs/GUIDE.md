@@ -638,8 +638,11 @@ The pilot count can include incomplete scans. Review their gaps first.
    and repeat steps 2 and 3 with the new ID and fingerprint. Restore only
    after independently investigating the detection.
 
-Quarantine moves the file into a private directory on the same filesystem
-and sets owner-read-only permissions. Restoration requires the original path
+Quarantine first sets owner-read-only permissions, then moves the file
+into a private directory on the same filesystem. If interrupted before
+the move, the file can remain read-only in Downloads. Run `vault list`
+and inspect `audit` for the verified source mode before deciding what to do.
+Koios never automatically restores execute permissions. Restoration requires the original path
 to be free and sets owner read/write permissions without execute bits.
 A move cannot revoke existing open handles or protect against malicious
 processes running as the same user. Vault files and their recovery journal

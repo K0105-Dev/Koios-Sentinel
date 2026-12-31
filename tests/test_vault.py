@@ -123,3 +123,37 @@ class VaultTests(unittest.TestCase):
         self.assertEqual(entry['phase'], 'review_required')
         self.assertEqual(Path(entry['action']['parameters']['destination']).read_bytes(), b'occupied')
         self.assertEqual(self.path.read_bytes(), b'ordinary file')
+
+    def test_exit_at_rename_boundaries(self):
+        import ctypes
+        import multiprocessing
+        original = ctypes.CDLL(None, use_errno=True).renameat2
+
+        def interrupt(args, after):
+            def stop_at_move(*params):
+                if after and original(*params) != 0:
+                    os._exit(91)
+                os._exit(73)
+            with patch('koios_sentinel.vault.ctypes.CDLL') as library:
+                library.return_value.renameat2 = stop_at_move
+                vault.apply(self.store, *args)
+
+        for after in (False, True):
+            self.path.chmod(0o700)
+            args = self.approve()
+            process = multiprocessing.get_context('fork').Process(target=interrupt, args=(args, after))
+            process.start()
+            process.join(5)
+            if process.is_alive():
+                process.kill()
+                process.join()
+            self.assertEqual(process.exitcode, 73)
+            entry = next(row for row in vault.inspect_moves(self.store) if row['id'] == args[0])
+            self.assertEqual(entry['phase'], 'quarantined' if after else 'review_required')
+            actual = Path(entry['action']['parameters']['destination']) if after else self.path
+            self.assertEqual(actual.stat().st_mode & 0o777, 0o400)
+            self.assertEqual(actual.read_bytes(), b'ordinary file')
+            if not after:
+                self.assertEqual(self.policy.history()[0]['details']['source_mode'], '0400')
+            with self.assertRaises(ValueError):
+                vault.apply(self.store, *args)

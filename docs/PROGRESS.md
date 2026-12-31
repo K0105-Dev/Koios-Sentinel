@@ -495,3 +495,11 @@ rename. 169 Python tests passed. Live vault access remains disabled.
 The 31 December scheduled scan checked 940 of 1,045 discovered files, with
 131 gaps and zero findings. It counted as the first usable pilot day despite
 incomplete coverage.
+
+## Quarantine crash boundaries
+
+The Linux worker now restricts permissions and syncs the file before rename.
+Two child processes exited immediately before and immediately after rename.
+The disposable file was owner-read-only in each case. Reconciliation recorded
+the original path for review or verified quarantine without replay. 170 Python
+tests and Linux bundle lifecycle checks passed.
