@@ -418,7 +418,9 @@ can also run without the tray using `desktop` on its own.
 Software inventory records the local engine and definition version, flags
 ages over 48 hours and labels missing timestamps as unknown. Choose
 **Review definition refresh** in an inventory report to verify the version
-again, inspect the FreshClam service and see the current policy restrictions.
+again, inspect the FreshClam daemon, timer and last completed one-shot job,
+and see the current policy restrictions. The timer can run updates even
+when the daemon is disabled.
 If the version changed, collect a new inventory. Koios logs the review locally.
 
 Run
@@ -426,6 +428,13 @@ Run
 limitations. Add `--request` for a review-only decision. Approval rechecks
 the version and the 48-hour threshold. No repository contact, definition
 download, authentication or installation takes place.
+
+Run `koios-sentinel definition-drill` on Linux to exercise offline rollback.
+The drill needs temporary space for two copies of the installed databases
+and enough memory for ClamAV. It adds a harmless test signature to one
+copy and interrupts workers just after activation and rollback. It verifies
+file hashes and scans the same marker before and after each switch. It
+does not test a repository download or replace system databases.
 
 ## Debian package configuration
 

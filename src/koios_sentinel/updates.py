@@ -113,16 +113,30 @@ def inventory_definition_preview(policy, report_id, runner=command):
     action = definition_preview(runner)
     if action.parameters['installed'] != report['definitions']['version']:
         raise ValueError('Definitions changed. Collect a new inventory before reviewing.')
-    service = runner(['/usr/bin/systemctl', 'show', 'clamav-freshclam.service',
-                      '--property=LoadState,ActiveState,UnitFileState'])
-    fields = dict(line.split('=', 1) for line in service['text'].splitlines() if '=' in line)
-    state = enabled = None
-    if service['ok'] and fields.get('LoadState') == 'loaded':
-        if fields.get('ActiveState') in ('active', 'inactive', 'failed', 'activating', 'deactivating'):
-            state = fields['ActiveState']
-        if fields.get('UnitFileState') in ('enabled', 'disabled', 'masked', 'static'):
-            enabled = fields['UnitFileState']
-    result = dict(policy.preview(action), freshclam={'state': state, 'startup': enabled})
+    daemon = updater_unit('clamav-freshclam.service', runner)
+    timer = updater_unit('clamav-freshclam-once.timer', runner)
+    job = updater_unit('clamav-freshclam-once.service', runner)
+    result = dict(policy.preview(action), freshclam={**daemon, 'timer': timer, 'job': job})
     with policy.store.connect() as db:
         policy._audit(db, 'definitions_reviewed', details={'report_id': report_id, **result})
     return result
+
+
+def updater_unit(unit, runner=command):
+    """Separate continuous updates, scheduled activation and the last completed job."""
+    result = runner(['/usr/bin/systemctl', 'show', unit,
+                     '--property=LoadState,ActiveState,UnitFileState,Result,ExecMainExitTimestamp'])
+    fields = dict(line.split('=', 1) for line in result['text'].splitlines() if '=' in line)
+    info = {'state': None, 'startup': None}
+    if not result['ok'] or fields.get('LoadState') != 'loaded':
+        return info
+    if fields.get('ActiveState') in ('active', 'inactive', 'failed', 'activating', 'deactivating'):
+        info['state'] = fields['ActiveState']
+    if fields.get('UnitFileState') in ('enabled', 'disabled', 'masked', 'static'):
+        info['startup'] = fields['UnitFileState']
+    exited = fields.get('ExecMainExitTimestamp', '')
+    if (unit == 'clamav-freshclam-once.service' and info['state'] in ('inactive', 'failed')
+            and re.fullmatch(r'[A-Za-z]{3} \d{4}-\d\d-\d\d \d\d:\d\d:\d\d [A-Za-z0-9+:-]+', exited)
+            and fields.get('Result') in ('success', 'exit-code', 'signal', 'timeout', 'core-dump', 'oom-kill')):
+        info.update(exited=exited, result=fields['Result'])
+    return info

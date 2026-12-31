@@ -66,7 +66,12 @@ class DashboardTests(unittest.TestCase):
         def runner(argv):
             if argv == ['/usr/bin/clamscan', '--version']:
                 return dict(ok=True, text=version)
-            self.assertEqual(argv[:3], ['/usr/bin/systemctl', 'show', 'clamav-freshclam.service'])
+            self.assertEqual(argv[:2], ['/usr/bin/systemctl', 'show'])
+            if argv[2] == 'clamav-freshclam-once.timer':
+                return dict(ok=True, text='LoadState=loaded\nActiveState=active\nUnitFileState=enabled')
+            if argv[2] == 'clamav-freshclam-once.service':
+                return dict(ok=True, text='LoadState=loaded\nActiveState=inactive\nResult=success')
+            self.assertEqual(argv[2], 'clamav-freshclam.service')
             return dict(ok=True, text='LoadState=loaded\nActiveState=inactive\nUnitFileState=disabled')
         with patch('koios_sentinel.updates.inventory_definition_preview',
                    lambda policy, rid: inventory_definition_preview(policy, rid, runner)):
@@ -74,7 +79,9 @@ class DashboardTests(unittest.TestCase):
             self.assertEqual(status, 200)
             result = json.loads(data)
             self.assertFalse(result['executable'])
-            self.assertEqual(result['freshclam'], {'state':'inactive', 'startup':'disabled'})
+            self.assertEqual(result['freshclam']['startup'], 'disabled')
+            self.assertEqual(result['freshclam']['timer'], {'state':'active', 'startup':'enabled'})
+            self.assertNotIn('result', result['freshclam']['job'])
             self.assertEqual(self.server.policy.history()[0]['event'], 'definitions_reviewed')
             version = version.replace('/123/', '/124/')
             self.assertIn(b'Definitions changed', post()[1])

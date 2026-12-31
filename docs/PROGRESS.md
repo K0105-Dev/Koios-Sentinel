@@ -544,3 +544,13 @@ current urgency, FreshClam service state and policy holds. A live inventory
 in a disposable store verified the installed definitions were within 48 hours.
 The updater service was inactive and disabled. No update was performed.
 179 Python and 21 browser tests passed.
+
+### Scheduled definitions and interrupted rollback
+
+Correction to the daemon-only check above. The system FreshClam one-shot
+timer is active and enabled, and its last job succeeded. The dashboard
+now shows these separately. Installed the offline definition drill and
+verified both worker interruptions using three real database files copied
+to temporary storage. The marker was clean, detected and clean again.
+System database replacement and fresh authentication remain untested.
+182 Python and 21 browser tests passed.

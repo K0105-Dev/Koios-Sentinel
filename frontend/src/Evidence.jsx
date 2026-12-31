@@ -191,6 +191,8 @@ function DefinitionReview({preview, close}) {
     <h3>{action.target}</h3>
     <p>Installed version verified locally · {info.urgency}</p>
     <p>FreshClam service · {freshclam.state ?? 'unknown'} · Startup {freshclam.startup ?? 'unknown'}</p>
+    <p>FreshClam timer · {freshclam.timer?.state ?? 'unknown'} · Startup {freshclam.timer?.startup ?? 'unknown'}</p>
+    <p>Last one-shot update · {freshclam.job?.result ? freshclam.job.result + ' · ' + freshclam.job.exited : 'unknown'}</p>
     <p>Available version {info.candidate}. No download was attempted.</p>
     <p>{info.risk} {info.restart} {info.recovery}</p>
     <p>Refreshing requires owner approval and fresh system authentication.</p>
