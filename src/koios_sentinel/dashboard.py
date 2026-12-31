@@ -150,7 +150,7 @@ class Handler(BaseHTTPRequestHandler):
             return
         path = unquote(urlsplit(self.path).path)
         diagnose = path in ('/api/diagnose', '/api/recheck') and self.server.defender_state is None
-        preview = path == '/api/update-preview' and self.server.defender_state is None
+        preview = path in ('/api/update-preview', '/api/definition-preview') and self.server.defender_state is None
         if not diagnose and not preview and not path.startswith('/api/alerts/'):
             self.send_body(405, {'error': 'No host-changing endpoint is available'})
             return
@@ -165,15 +165,20 @@ class Handler(BaseHTTPRequestHandler):
             self.connection.settimeout(5)
             body = json.loads(self.rfile.read(length))
             if preview:
-                from .updates import inventory_preview
-                if not isinstance(body, dict) or set(body) != {'report_id', 'package'} or not all(
+                from .updates import inventory_preview, inventory_definition_preview
+                definitions = path == '/api/definition-preview'
+                expected = {'report_id'} if definitions else {'report_id', 'package'}
+                if not isinstance(body, dict) or set(body) != expected or not all(
                         isinstance(v, str) and 0 < len(v) <= 256 for v in body.values()):
-                    raise ValueError('Choose a package from an inventory report')
+                    raise ValueError('Choose an inventory report to review')
                 if not self.server.preview_lock.acquire(blocking=False):
                     self.send_body(409, {'error': 'Another preview is running.'})
                     return
                 try:
-                    result = inventory_preview(self.server.policy, body['report_id'], body['package'])
+                    if definitions:
+                        result = inventory_definition_preview(self.server.policy, body['report_id'])
+                    else:
+                        result = inventory_preview(self.server.policy, body['report_id'], body['package'])
                 finally:
                     self.server.preview_lock.release()
                 self.send_body(200, result)

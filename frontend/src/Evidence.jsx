@@ -29,13 +29,15 @@ export function Inventory({report, api, stopped}) {
   const [pending, setPending] = useState('');
   const [error, setError] = useState('');
   const result = useRef(null);
+  const [definitionMode, setDefinitionMode] = useState(false);
   async function simulate(name) {
-    result.current.scrollIntoView({block:"start"});
-    setPending(name);
+    setDefinitionMode(!name);
+    if (name) result.current.scrollIntoView({block:"start"});
+    setPending(name || "ClamAV definitions");
     setError('');
     setPreview(null);
     try {
-      setPreview(await api('update-preview', {method:'POST', body:JSON.stringify({report_id:report.id, package:name})}));
+      setPreview(await api(name ? 'update-preview' : 'definition-preview', {method:'POST', body:JSON.stringify({report_id:report.id, package:name})}));
     } catch (e) { setError(e.message); }
     finally { setPending(''); }
   }
@@ -54,7 +56,11 @@ export function Inventory({report, api, stopped}) {
       <p>{report.definitions?.age_hours == null ? 'Definition age unknown.' :
         report.definitions.age_hours.toFixed(1) + ' hours old at collection.'}
         {report.definitions?.stale && <strong className="danger-text"> Older than 48 hours. Review a refresh.</strong>}</p>
-      <p>Available version unknown. Run <code>koios-sentinel definition-preview</code> to review refresh risks locally.</p>
+      {report.definitions && <button disabled={!!pending || stopped} onClick={() => simulate()}>
+        Review definition refresh</button>}
+      {definitionMode && pending && <p role="status">Checking local definitions…</p>}
+      {definitionMode && error && <p role="alert">{error}</p>}
+      {preview?.freshclam && <DefinitionReview preview={preview} close={() => setPreview(null)}/>}
     </section>
     {report.dpkg_issues == null ? <p>Debian package configuration was not verified.</p> :
       report.dpkg_issues.length > 0 ? <section className="notice">
@@ -72,9 +78,9 @@ export function Inventory({report, api, stopped}) {
       </select>
     </div>
     <div ref={result}/>
-    {pending && <p role="status">Simulating {pending}…</p>}
-    {error && <p role="alert">{error}</p>}
-    {preview && <section aria-label="Update preview" className="notice">
+    {!definitionMode && pending && <p role="status">Simulating {pending}…</p>}
+    {!definitionMode && error && <p role="alert">{error}</p>}
+    {preview && !preview.freshclam && <section aria-label="Update preview" className="notice">
       <h3>Simulated upgrade for {preview.action.target}</h3>
       <p>No packages were changed. Installation would require owner approval and fresh system authentication.</p>
       <p>Urgency: {preview.action.parameters.urgency} · Restart: {preview.action.parameters.restart}</p>
@@ -176,4 +182,19 @@ export function ScanGaps({gaps}) {
         columns={['Path', 'Reported reason']} rows={rows}/> : <p>No skipped paths match these filters.</p>}
     </>}
   </>;
+}
+
+function DefinitionReview({preview, close}) {
+  const {freshclam, action, holds} = preview;
+  const info = action.parameters;
+  return <section aria-label="Definition refresh review" className="notice">
+    <h3>{action.target}</h3>
+    <p>Installed version verified locally · {info.urgency}</p>
+    <p>FreshClam service · {freshclam.state ?? 'unknown'} · Startup {freshclam.startup ?? 'unknown'}</p>
+    <p>Available version {info.candidate}. No download was attempted.</p>
+    <p>{info.risk} {info.restart} {info.recovery}</p>
+    <p>Refreshing requires owner approval and fresh system authentication.</p>
+    <ul>{holds.map(hold => <li key={hold}>{hold}</li>)}</ul>
+    <button onClick={close}>Close review</button>
+  </section>;
 }

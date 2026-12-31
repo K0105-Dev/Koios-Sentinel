@@ -536,3 +536,11 @@ hosts entries and count UFW blocks for matching addresses. Missing entries
 combined with absent nameserver configuration produce a diagnostic hint.
 The installed check found two localhost addresses. No network lookup was
 performed. 178 Python and 20 browser tests passed.
+
+### Dashboard definition review
+
+Installed an authenticated review of the selected inventory's ClamAV version,
+current urgency, FreshClam service state and policy holds. A live inventory
+in a disposable store verified the installed definitions were within 48 hours.
+The updater service was inactive and disabled. No update was performed.
+179 Python and 21 browser tests passed.

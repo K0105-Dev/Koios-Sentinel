@@ -288,3 +288,25 @@ test('scan gaps retain raw reasons and reset pagination on filtering', async ({p
   await expect(entries.locator('tbody tr')).toHaveCount(1);
   await expect(entries).toContainText('Heuristics.Limits.Exceeded.MaxFileSize');
 });
+
+test('definition review is read-only and drops outdated evidence', async ({page}) => {
+  await page.goto('/#token=fixture-session');
+  await page.getByRole('row').filter({hasText:'Software inventory'}).getByRole('button').click();
+  let changed = false;
+  await page.route('**/api/definition-preview', route => {
+    expect(Object.keys(route.request().postDataJSON())).toEqual(['report_id']);
+    if (changed) return route.fulfill({status:400,json:{error:'Definitions changed.'}});
+    return route.fulfill({json:{freshclam:{state:'inactive',startup:'disabled'},
+      holds:['Observation mode blocks changes'],action:{target:'ClamAV system definitions',
+      parameters:{urgency:'older than 48 hours',candidate:'unknown until repository contact'}}}});
+  });
+  const panel = page.getByRole('region',{name:'ClamAV definitions'});
+  const button = panel.getByRole('button',{name:'Review definition refresh'});
+  await button.click();
+  await expect(panel).toContainText('inactive · Startup disabled');
+  await expect(panel).toContainText('Observation mode blocks changes');
+  changed = true;
+  await button.click();
+  await expect(panel.getByRole('alert')).toContainText('Definitions changed.');
+  await expect(panel).not.toContainText('Startup disabled');
+});

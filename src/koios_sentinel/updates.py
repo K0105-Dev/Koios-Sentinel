@@ -101,3 +101,28 @@ def definition_preview(runner=command):
         'recovery': 'Previous database backup and restoration are unverified.',
         'simulation_only': True,
     }, 'Review a system-wide ClamAV definition refresh', requires_elevation=True, reversible=False)
+
+
+def inventory_definition_preview(policy, report_id, runner=command):
+    """Review the recorded version against current local evidence, without downloads."""
+    if policy.store.setting('emergency_stop', False):
+        raise ValueError('Emergency stop is active.')
+    report = policy.store.get(report_id)
+    if not report or report['event_type'] != 'inventory' or not report.get('definitions'):
+        raise ValueError('Select an inventory with a recorded ClamAV version.')
+    action = definition_preview(runner)
+    if action.parameters['installed'] != report['definitions']['version']:
+        raise ValueError('Definitions changed. Collect a new inventory before reviewing.')
+    service = runner(['/usr/bin/systemctl', 'show', 'clamav-freshclam.service',
+                      '--property=LoadState,ActiveState,UnitFileState'])
+    fields = dict(line.split('=', 1) for line in service['text'].splitlines() if '=' in line)
+    state = enabled = None
+    if service['ok'] and fields.get('LoadState') == 'loaded':
+        if fields.get('ActiveState') in ('active', 'inactive', 'failed', 'activating', 'deactivating'):
+            state = fields['ActiveState']
+        if fields.get('UnitFileState') in ('enabled', 'disabled', 'masked', 'static'):
+            enabled = fields['UnitFileState']
+    result = dict(policy.preview(action), freshclam={'state': state, 'startup': enabled})
+    with policy.store.connect() as db:
+        policy._audit(db, 'definitions_reviewed', details={'report_id': report_id, **result})
+    return result

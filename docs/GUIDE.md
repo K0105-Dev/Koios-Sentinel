@@ -416,7 +416,12 @@ can also run without the tray using `desktop` on its own.
 ## ClamAV definition review
 
 Software inventory records the local engine and definition version, flags
-ages over 48 hours and labels missing timestamps as unknown. Run
+ages over 48 hours and labels missing timestamps as unknown. Choose
+**Review definition refresh** in an inventory report to verify the version
+again, inspect the FreshClam service and see the current policy restrictions.
+If the version changed, collect a new inventory. Koios logs the review locally.
+
+Run
 `koios-sentinel definition-preview` for refresh scope, urgency and recovery
 limitations. Add `--request` for a review-only decision. Approval rechecks
 the version and the 48-hour threshold. No repository contact, definition

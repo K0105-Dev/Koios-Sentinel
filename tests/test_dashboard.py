@@ -48,6 +48,39 @@ class DashboardTests(unittest.TestCase):
         self.assertEqual(status, 200)
         self.assertEqual(json.loads(body)['outstanding'], 0)
 
+    def test_definition_review(self):
+        from unittest.mock import patch
+        from koios_sentinel.inventory import collect
+        from koios_sentinel.updates import inventory_definition_preview
+        version = 'ClamAV 1.4.7/123/Tue Jan 02 00:00:00 2024'
+        report = collect(self.store, lambda argv: dict(ok=argv[0]=='/usr/bin/clamscan', text=version))
+        def post(auth=True, **extra):
+            return self.request('/api/definition-preview', auth=auth, method='POST',
+                headers={'Content-Type':'application/json'},
+                data=json.dumps(dict(report_id=report['id']) | extra).encode())[:2]
+        self.assertEqual(post(False)[0], 401)
+        self.assertEqual(post(apply=True)[0], 400)
+        self.assertEqual(post(report_id='missing')[0], 400)
+        with self.server.preview_lock:
+            self.assertEqual(post()[0], 409)
+        def runner(argv):
+            if argv == ['/usr/bin/clamscan', '--version']:
+                return dict(ok=True, text=version)
+            self.assertEqual(argv[:3], ['/usr/bin/systemctl', 'show', 'clamav-freshclam.service'])
+            return dict(ok=True, text='LoadState=loaded\nActiveState=inactive\nUnitFileState=disabled')
+        with patch('koios_sentinel.updates.inventory_definition_preview',
+                   lambda policy, rid: inventory_definition_preview(policy, rid, runner)):
+            status, data = post()
+            self.assertEqual(status, 200)
+            result = json.loads(data)
+            self.assertFalse(result['executable'])
+            self.assertEqual(result['freshclam'], {'state':'inactive', 'startup':'disabled'})
+            self.assertEqual(self.server.policy.history()[0]['event'], 'definitions_reviewed')
+            version = version.replace('/123/', '/124/')
+            self.assertIn(b'Definitions changed', post()[1])
+            self.store.set_setting('emergency_stop', True)
+            self.assertIn(b'Emergency stop', post()[1])
+
     def test_offer_preview(self):
         from unittest.mock import patch
         from koios_sentinel.inventory import collect
