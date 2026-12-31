@@ -104,6 +104,21 @@ class DashboardTests(unittest.TestCase):
         self.assertEqual(report['dependency'], 'private-alias')
         self.assertNotIn(b'private-alias', self.request('/api/reports')[1])
 
+        def recheck(auth=True, **extra):
+            return self.request('/api/recheck', method='POST', auth=auth,
+                headers={'Content-Type':'application/json'},
+                data=json.dumps({'report_id': report['id']} | extra).encode())
+        self.assertEqual(recheck(False)[0], 401)
+        self.assertEqual(recheck(command='restart')[0], 400)
+        self.assertEqual(recheck(report_id='missing')[0], 400)
+        with self.server.recheck_lock:
+            self.assertEqual(recheck()[0], 409)
+        status, response, _ = recheck()
+        self.assertEqual(status, 200)
+        self.assertEqual(self.store.get(json.loads(response)['id'])['recheck_of'], report['id'])
+        self.store.set_setting('emergency_stop', True)
+        self.assertEqual(recheck()[0], 409)
+
     def test_offline_endpoints_and_no_mutation(self):
         for path in ('reports', 'reviews', 'audit', 'holds', 'alerts'):
             self.assertEqual(json.loads(self.request('/api/' + path)[1]), [])

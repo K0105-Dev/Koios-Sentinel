@@ -95,3 +95,31 @@ class IncidentTests(unittest.TestCase):
             self.assertEqual(list(facts), ['service_result'])
         self.assertEqual(service_evidence(dict(Result='exit-code', ExecMainCode='1', ExecMainStatus='42')),
                          dict(service_result='exit-code', main_exit_status=42))
+
+    def test_recheck_preserves_original_without_extending_grouping(self):
+        first = self.inc.record('printer', 'discovery', 'device')
+        self.now += timedelta(minutes=9)
+        self.facts['memory_pressure'] = True
+        again = self.inc.recheck(first['id'])
+        self.assertEqual(again['previous_values'], {'memory_pressure': False})
+        self.assertEqual(again['incident_id'], first['id'])
+        self.assertEqual(self.store.get(first['id']), first)
+        self.assertNotIn('device', json.dumps(redacted(again)))
+        with self.store.connect() as db:
+            self.assertEqual(db.execute('SELECT count(*) FROM alerts').fetchone()[0], 1)
+        self.now += timedelta(minutes=2)
+        later = self.inc.record('printer', 'discovery', 'device')
+        self.assertNotEqual(later['incident_id'], first['id'])
+
+    def test_service_recheck_observes_without_restarting(self):
+        first = self.inc.record('example.service', 'failed_service', service_fields={'Result':'timeout'})
+        def runner(argv):
+            self.assertEqual(argv[:4], ['/usr/bin/systemctl', '--user', 'show', 'example.service'])
+            return dict(ok=True, text='LoadState=loaded\nActiveState=active')
+        report = self.inc.recheck(first['id'], runner)
+        self.assertEqual(report['previous_values']['service_state'], 'failed')
+        self.assertEqual(report['evidence']['service_state'], 'active')
+        self.assertNotIn('service_result', report['evidence'])
+        self.store.set_setting('emergency_stop', True)
+        with self.assertRaises(ValueError):
+            self.inc.recheck(first['id'], lambda _: self.fail('unexpected check'))

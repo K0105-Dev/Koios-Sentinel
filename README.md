@@ -551,3 +551,10 @@ Out-of-memory kills can share an incident across applications when available
 memory is also low. A timeout alone does not establish a network outage.
 Popups use fixed explanations. Koios does not read crash dumps or restart
 failed services. Failures that clear between polls can be missed.
+
+Open an incident and choose **Retry diagnostics** to collect new local
+readings. For a user service, Koios also checks its current state. The
+timeline preserves the earlier report and shows changed readings. A recheck
+does not extend the ten-minute grouping window or create a new alert.
+It cannot confirm recovery of the original operation. It never replays
+that operation, contacts the device alias or restarts the service.

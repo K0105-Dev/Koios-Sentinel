@@ -60,14 +60,31 @@ function Discovery({disabled, onReport}) {
   </details>;
 }
 
-function IncidentEvidence({facts}) {
+function IncidentEvidence({report, disabled, onReport}) {
+  const facts = report.evidence;
+  const [busy,setBusy] = useState(false);
+  const [error,setError] = useState('');
+  async function retry() {
+    setBusy(true);
+    setError('');
+    try {
+      const result = await api('recheck', {method:'POST', body:JSON.stringify({report_id:report.id})});
+      await onReport(result.id);
+    } catch (e) { setError(e.message); }
+    finally { setBusy(false); }
+  }
   const labels = {network:'Network link', memory_pressure:'Memory pressure', resolver_configured:'DNS resolver configured', ipv4_default_route:'IPv4 default route', discovery_service:'Avahi discovery service'};
+  if ('service_state' in facts) labels.service_state = 'Current user service state';
   if ('service_result' in facts) labels.service_result = 'Service failure reason';
   if ('main_exit_status' in facts) labels.main_exit_status = 'Main process exit code';
   if ('main_signal' in facts) labels.main_signal = 'Main process signal';
   const value = v => v == null ? 'Unavailable' : typeof v === 'boolean' ? (v ? 'Yes' : 'No') : String(v).replaceAll('_',' ').replaceAll('-',' ');
   return <section aria-label="Local diagnostic checks"><h3>Local diagnostic checks</h3>
-    {Object.entries(labels).map(([key,label]) => <div key={key} className="queue-row"><strong>{label}</strong><span>{value(facts[key])}</span></div>)}
+    {Object.entries(labels).map(([key,label]) => <div key={key} className="queue-row"><strong>{label}</strong><span>{report.previous_values && key in report.previous_values && <small>Previously {value(report.previous_values[key])} → </small>}{value(facts[key])}</span></div>)}
+    {report.recheck_of && <p>{Object.keys(report.previous_values).length ? 'Changed readings are marked above.' : 'No change in comparable readings.'}</p>}
+    <button disabled={busy || disabled} onClick={retry}>{busy ? 'Checking…' : 'Retry diagnostics'}</button>
+    <p>Repeats local checks only. The application and its original operation will not restart.</p>
+    {error && <p role="alert">{error}</p>}
   </section>;
 }
 
@@ -141,10 +158,10 @@ function App() {
       {tab === 'audit' && data && <section className="panel"><div className="panel-heading"><h2>Activity log</h2><span>Local proposals and decisions</span></div>{!data.audit.length ? <Empty>No actions or control changes recorded.</Empty> : data.audit.map(a => <div className="audit-row" key={a.sequence}><time>{date(a.time)}</time><strong>{a.event.replaceAll('_',' ')}</strong><details><summary>Evidence</summary><pre>{JSON.stringify(a.details, null, 2)}</pre></details></div>)}</section>}
       {selected && <section className="panel detail" aria-label="Report details"><div className="panel-heading"><h2>Report details</h2><button onClick={() => setSelected(null)}>Close</button></div><Badge value={selected.status}/><p>{eventNames[selected.event_type] || selected.event_type}</p><p>Selected scope: {selected.scope.join(', ')}</p>{selected.limitations?.map((text,i) => <p key={i} className="notice">{text}</p>)}{selected.event_type === 'inventory' && <Inventory key={selected.id} report={selected} api={api} stopped={data?.status.emergency_stop}/>}
       {selected.event_type === 'health' && <Health key={selected.id} readings={selected.readings}/>}
-            {selected.event_type === 'incident' && <IncidentEvidence facts={selected.evidence}/>}
-      {selected.related && <section aria-label="Incident timeline"><h3>Related failures</h3>
+            {selected.event_type === 'incident' && <IncidentEvidence key={selected.id} report={selected} disabled={data?.status.emergency_stop} onReport={async id => {await refresh(); await inspect(id);}}/>}
+      {selected.related && <section aria-label="Incident timeline"><h3>Incident history</h3>
         {selected.dependency && <p>Shared dependency: {selected.dependency}</p>}
-        {selected.related.map(item => <div className="queue-row" key={item.id}><strong>{item.app}</strong><span>{date(item.observed)}</span>
+        {selected.related.map(item => <div className="queue-row" key={item.id}><strong>{item.app}{item.recheck && ' · Recheck'}</strong><span>{date(item.observed)}</span>
           <button disabled={item.id === selected.id} onClick={() => inspect(item.id)}>{item.id === selected.id ? 'Selected' : 'View evidence'}</button></div>)}
       </section>}
       <h3>Findings ({selected.findings.length})</h3>{selected.observations && <section aria-label="Configuration evidence">{Object.entries(selected.observations).map(([name, evidence]) => <div key={name}><h3>{name}</h3><Badge value={evidence.status}/>{evidence.limitations.map((text,i) => <p key={i}>{text}</p>)}</div>)}</section>}{selected.findings.map((f,i) => <p key={i} className="danger-text">{f.path && <><code>{f.path}</code> — </>}{f.signature || f.summary}</p>)}<h3>Coverage gaps ({selected.skipped.length})</h3>{selected.skipped.map((s,i) => <p key={i}><code>{s.path}</code> — {s.reason}</p>)}{selected.errors.length > 0 && <><h3>Collection errors</h3>{selected.errors.map((e,i) => <p key={i}>{e}</p>)}</>}<details><summary>Full local report</summary><pre>{JSON.stringify(selected,null,2)}</pre></details></section>}

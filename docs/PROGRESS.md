@@ -410,3 +410,11 @@ Recognized systemd results now inform grouping, popup explanations and
 local incident details. A transient test service running /usr/bin/false
 reported exit-code and status 1 as expected. Its failure state was reset.
 143 Python and 16 browser tests passed. OOM and signal outcomes used fixtures.
+
+## Incident diagnostic retries
+
+The Linux dashboard now records read-only rechecks in the original incident
+timeline, highlights changes and rechecks the current user service state
+where applicable. Emergency stop, concurrent requests, grouping expiry,
+privacy and immutable reports are covered. 145 Python and 16 browser tests
+passed. Application-level recovery verification is still pending.

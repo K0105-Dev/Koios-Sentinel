@@ -19,6 +19,7 @@ class DashboardServer(ThreadingHTTPServer):
     def __init__(self, store, port=8765, token=None, web_root=None, defender_state=None):
         self.store = store
         self.preview_lock = Lock()
+        self.recheck_lock = Lock()
         self.policy = Policy(store)
         self.reviews = ReviewQueue(store)
         self.alerts = Alerts(store)
@@ -99,8 +100,8 @@ class Handler(BaseHTTPRequestHandler):
                 report = store.get(path.removeprefix('/api/reports/'))
                 if report and report['event_type'] == 'incident':
                     with store.connect() as db:
-                        report['related'] = [dict(id=row[0], app=row[1], observed=row[2]) for row in db.execute(
-                            'SELECT report, app, observed FROM incident_events WHERE incident=? ORDER BY observed DESC LIMIT 100',
+                        report['related'] = [dict(id=row[0], app=row[1], observed=row[2], recheck=row[3] == "recheck") for row in db.execute(
+                            'SELECT report, app, observed, grouping FROM incident_events WHERE incident=? ORDER BY observed DESC LIMIT 100',
                             (report['incident_id'],))]
                 self.send_body(200 if report else 404, report or {'error': 'Report not found'})
             elif path == '/api/jobs':
@@ -131,7 +132,7 @@ class Handler(BaseHTTPRequestHandler):
         if not self.check_origin() or not self.authenticated():
             return
         path = unquote(urlsplit(self.path).path)
-        diagnose = path == '/api/diagnose' and self.server.defender_state is None
+        diagnose = path in ('/api/diagnose', '/api/recheck') and self.server.defender_state is None
         preview = path == '/api/update-preview' and self.server.defender_state is None
         if not diagnose and not preview and not path.startswith('/api/alerts/'):
             self.send_body(405, {'error': 'No host-changing endpoint is available'})
@@ -162,6 +163,22 @@ class Handler(BaseHTTPRequestHandler):
                 return
             if diagnose:
                 from .incidents import Incidents
+                if path == '/api/recheck':
+                    if (not isinstance(body, dict) or set(body) != {'report_id'}
+                            or not isinstance(body['report_id'], str) or not 1 <= len(body['report_id']) <= 128):
+                        raise ValueError('Choose an incident report')
+                    if self.server.store.setting('emergency_stop', False):
+                        self.send_body(409, {'error': 'Emergency stop is active.'})
+                        return
+                    if not self.server.recheck_lock.acquire(blocking=False):
+                        self.send_body(409, {'error': 'A recheck is already running.'})
+                        return
+                    try:
+                        report = Incidents(self.server.store).recheck(body['report_id'])
+                    finally:
+                        self.server.recheck_lock.release()
+                    self.send_body(200, {'id': report['id']})
+                    return
                 if not isinstance(body, dict) or set(body) != {'application', 'dependency'} or body['application'] not in (
                         'Printing', 'File sharing', 'Other device'):
                     raise ValueError('Choose a supported discovery category')

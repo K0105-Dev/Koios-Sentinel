@@ -124,14 +124,11 @@ class Incidents:
                     return None
         facts = dict(self.probe())
         if kind == 'failed_service' and service_fields is not None:
+            facts['service_state'] = 'failed'
             facts.update(service_evidence(service_fields))
         group, explanation = correlation(app, kind, dependency, facts)
         grouping = json.dumps(group)
-        report = new_report('incident', [app], 'checks')
-        report.update(application=app, symptom=kind, dependency=dependency, evidence=facts)
-        report['coverage'].update(discovered=len(facts), checked=sum(v is not None for v in facts.values()))
-        report['skipped'] = [dict(path=k, reason='Evidence unavailable') for k,v in facts.items() if v is None]
-        report['limitations'] = ['A configured resolver or route does not establish reachability. No DNS query, firewall decision or crash dump was collected. No repair was attempted.']
+        report = self._observation(app, kind, dependency, facts)
         with self.store.connect() as db:
             db.execute('BEGIN IMMEDIATE')
             if source_id and db.execute('SELECT 1 FROM incident_events WHERE source_id=?', (source_id,)).fetchone():
@@ -151,6 +148,60 @@ class Incidents:
             self.store.insert_report(db, report)
             db.execute('INSERT INTO incident_events VALUES (?,?,?,?,?,?)',
                        (report['id'], incident, grouping, now, app, source_id))
+        self.store.prune()
+        return report
+
+    @staticmethod
+    def _observation(app, kind, dependency, facts):
+        report = new_report('incident', [app], 'checks')
+        report.update(application=app, symptom=kind, dependency=dependency, evidence=facts)
+        report['coverage'].update(discovered=len(facts), checked=sum(v is not None for v in facts.values()))
+        report['skipped'] = [dict(path=k, reason='Evidence unavailable') for k,v in facts.items() if v is None]
+        report['limitations'] = ['A configured resolver or route does not establish reachability. No DNS query, firewall decision or crash dump was collected. No repair was attempted.']
+        return report
+
+    def recheck(self, identifier, runner=command):
+        """Repeat observations without extending the failure grouping window."""
+        if self.store.setting('emergency_stop', False):
+            raise ValueError('Emergency stop is active')
+        previous = self.store.get(identifier)
+        if not previous or previous['event_type'] != 'incident':
+            raise ValueError('Choose a local incident report')
+        app = previous['application']
+        facts = dict(self.probe())
+        if previous['symptom'] == 'failed_service' and re.fullmatch(
+                r'[a-zA-Z0-9][a-zA-Z0-9_.@:-]{0,240}\.service', app):
+            result = runner(['/usr/bin/systemctl', '--user', 'show', app,
+                             '--property=LoadState,ActiveState,Result,ExecMainCode,ExecMainStatus'])
+            fields = dict(line.split('=', 1) for line in result['text'].splitlines() if '=' in line)
+            state = fields.get('ActiveState')
+            facts['service_state'] = None
+            if result['ok'] and fields.get('LoadState') == 'loaded' and state in (
+                    'active', 'inactive', 'failed', 'activating', 'deactivating', 'reloading'):
+                facts['service_state'] = state
+                if state == 'failed':
+                    facts.update(service_evidence(fields))
+        report = self._observation(app, previous['symptom'], previous['dependency'], facts)
+        if facts.get('service_state') == 'failed':
+            report['findings'].append(dict(kind='failed_service', summary='The user service is still failed.'))
+        elif facts.get('network') == 'links_down':
+            report['findings'].append(dict(kind='links_down', summary='All observed network links are down.'))
+        before = previous['evidence']
+        changes = {k: before[k] for k in facts if k in before and facts[k] != before[k]}
+        report.update(incident_id=previous['incident_id'], recheck_of=identifier, previous_values=changes)
+        report['limitations'].append('This recheck cannot confirm whether the original operation now works.')
+        with self.store.connect() as db:
+            db.execute('BEGIN IMMEDIATE')
+            if db.execute("SELECT 1 FROM settings WHERE key='emergency_stop' AND value!='false'").fetchone():
+                raise ValueError('Emergency stop is active')
+            if not db.execute('SELECT 1 FROM incident_events WHERE report=?', (identifier,)).fetchone():
+                raise ValueError('Incident is no longer available')
+            report['affected_apps'] = [row[0] for row in db.execute(
+                'SELECT DISTINCT app FROM incident_events WHERE incident=? ORDER BY app', (report['incident_id'],))]
+            finish_report(report)
+            self.store.insert_report(db, report)
+            db.execute('INSERT INTO incident_events VALUES (?,?,?,?,?,NULL)',
+                       (report['id'], report['incident_id'], 'recheck', self.clock(), app))
         self.store.prune()
         return report
 

@@ -155,6 +155,9 @@ test('diagnose a missing device and inspect local evidence', async ({page}) => {
   await expect(checks).toContainText('DNS resolver configured');
   await expect(checks).toContainText('Avahi discovery service');
   await expect(page.getByRole('region',{name:'Incident timeline'})).toContainText('Office NAS');
+  await checks.getByRole('button',{name:'Retry diagnostics'}).click();
+  await expect(page.getByRole('region',{name:'Incident timeline'})).toContainText('File sharing · Recheck');
+  await expect(page.getByText(/This recheck cannot confirm/).first()).toBeVisible();
 });
 
 test('APT previews show dependencies and clear stale results', async ({page}) => {
