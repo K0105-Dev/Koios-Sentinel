@@ -748,3 +748,24 @@ and those older than 30 days expire when the view is accessed. A newer
 file replaces the previous snapshot for the same case-insensitive alias.
 Up to 32 aliases are stored locally. **Forget** removes the imported copy
 without affecting the original file or the sending device.
+
+## Ask Koios
+
+Open **Ask Koios** to ask short questions about this device. The browser
+uses fixed rules, recent local reports and dashboard counts. No API key or
+cloud login is needed. Answers reflect the dashboard data at the time of
+the question. Use **Refresh** before asking again if conditions changed.
+
+- Ask “How did my last scan go?” followed by “What was skipped?” to see
+  counts by reason. Open the linked report to inspect paths.
+- Ask “What needs review?”, “Why are scans paused?” or “What files changed?”
+  to see queue counts, pause settings or the latest integrity summary.
+- On Linux, ask “What updates are available?” then “Which ones?” to see
+  up to eight cached APT offers. Use “Preview update for PACKAGE” with the
+  exact package name or “Preview definition refresh” for ClamAV.
+
+The browser keeps up to 12 exchanges until you clear the chat, leave the
+tab or reload. Report lookups and previews use the authenticated local
+dashboard. Previews send the report ID and, for APT, the package name.
+Successful previews leave an activity record even after clearing chat.
+Chat cannot approve, install, quarantine, restore or run commands.

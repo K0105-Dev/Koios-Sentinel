@@ -80,15 +80,7 @@ export function Inventory({report, api, stopped}) {
     <div ref={result}/>
     {!definitionMode && pending && <p role="status">Simulating {pending}…</p>}
     {!definitionMode && error && <p role="alert">{error}</p>}
-    {preview && !preview.freshclam && <section aria-label="Update preview" className="notice">
-      <h3>Simulated upgrade for {preview.action.target}</h3>
-      <p>No packages were changed. Installation would require owner approval and fresh system authentication.</p>
-      <p>Urgency: {preview.action.parameters.urgency} · Restart: {preview.action.parameters.restart}</p>
-      <p>{preview.action.parameters.recovery}</p>
-      <Records title="Proposed changes" columns={['Package','Installed','Candidate','Source','Classification']}
-        rows={preview.action.parameters.changes.map(c => [c.package,c.installed ?? 'New package',c.candidate,c.source,c.classification])}/>
-      <button onClick={() => setPreview(null)}>Close preview</button>
-    </section>}
+    {preview && !preview.freshclam && <UpdateReview preview={preview} close={() => setPreview(null)}/>}
     <Records key={filter+'|'+query} title="Packages" rows={rows}
       columns={['Package','Source','Arch / branch / revision','Installed','Candidate','Status','Classification','Restart','Simulation']}/>
   </section>;
@@ -143,7 +135,7 @@ export function Pilot({pilot, inspect}) {
   </section>;
 }
 
-function gapCategory(reason) {
+export function gapCategory(reason) {
   if (/^Heuristics\.Limits\.Exceeded/.test(reason)) return 'Scanner limits';
   if (/permission denied|access denied|operation not permitted/i.test(reason)) return 'Access denied';
   if (/^(symlink excluded|special file excluded|excluded mount|unsupported filename|unsupported newline)/i.test(reason)) return 'Excluded or unsupported';
@@ -184,7 +176,7 @@ export function ScanGaps({gaps}) {
   </>;
 }
 
-function DefinitionReview({preview, close}) {
+export function DefinitionReview({preview, close}) {
   const {freshclam, action, holds} = preview;
   const info = action.parameters;
   return <section aria-label="Definition refresh review" className="notice">
@@ -199,4 +191,16 @@ function DefinitionReview({preview, close}) {
     <ul>{holds.map(hold => <li key={hold}>{hold}</li>)}</ul>
     <button onClick={close}>Close review</button>
   </section>;
+}
+
+export function UpdateReview({preview, close}) {
+  return <section aria-label="Update preview" className="notice">
+      <h3>Simulated upgrade for {preview.action.target}</h3>
+      <p>No packages were changed. Installation would require owner approval and fresh system authentication.</p>
+      <p>Urgency: {preview.action.parameters.urgency} · Restart: {preview.action.parameters.restart}</p>
+      <p>{preview.action.parameters.recovery}</p>
+      <Records title="Proposed changes" columns={['Package','Installed','Candidate','Source','Classification']}
+        rows={preview.action.parameters.changes.map(c => [c.package,c.installed ?? 'New package',c.candidate,c.source,c.classification])}/>
+      <button onClick={close}>Close preview</button>
+    </section>;
 }

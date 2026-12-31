@@ -620,3 +620,13 @@ updates, browser download, import, persistence and removal. 189 Python
 and 24 browser tests passed. Both archives rebuilt. The Windows ZIP viewer
 exported fixture status on Linux and Linux offline acceptance passed.
 Installed the dashboard locally. Physical second-device validation remains.
+
+### Local questions and action previews
+
+Installed Ask Koios with rule-based browser answers, follow-up questions,
+report links and the existing policy-checked APT and ClamAV previews.
+No free-form model or shell execution is involved. Browser tests verified
+coverage explanations, package follow-ups, preview failure handling and
+rejection of command-like text. All 26 browser tests, Linux offline
+lifecycle and the Windows ZIP viewer checks passed. Both local archives
+were rebuilt. Verified the installed dashboard serves the new script.

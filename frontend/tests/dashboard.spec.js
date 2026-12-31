@@ -391,3 +391,59 @@ test('offline device exchange exports minimal status and keeps remote controls u
   await page.getByRole('button',{name:'Forget'}).click();
   await expect(page.getByText(/No check-ins yet/)).toBeVisible();
 });
+
+test('local questions follow scan evidence without transmitting the conversation', async ({page}) => {
+  const posts = [];
+  page.on('request', req => {if (req.method() === 'POST') posts.push(req.url());});
+  await page.goto('/#token=fixture-session');
+  await page.getByRole('button',{name:'Ask Koios'}).click();
+  const panel = page.getByRole('region',{name:'Local questions'});
+  await panel.getByText('How did my last scan go?').click();
+  await expect(panel).toContainText('Checked 2 of 3 files');
+  const input = panel.getByLabel('Question');
+  await input.fill('What was skipped?');
+  await input.press('Enter');
+  await expect(panel).toContainText('Access denied (1)');
+  await expect(panel).not.toContainText('private-client');
+  await panel.getByText(/Open report/).first().click();
+  await expect(page.getByRole('region',{name:'Report details'})).toContainText('fixture/unreadable');
+  await input.fill('Approve and install updates <img src=x>');
+  await input.press('Enter');
+  await expect(panel).toContainText('I can only answer questions');
+  await expect(panel.locator('img')).toHaveCount(0);
+  await panel.getByText('Clear chat').click();
+  await expect(panel).not.toContainText('Checked 2 of 3 files');
+  expect(posts).toEqual([]);
+});
+
+test('Ask Koios uses only existing preview endpoints and clears failed previews', async ({page}) => {
+  const posts = [];
+  page.on('request', req => {if (req.method() === 'POST') posts.push(new URL(req.url()).pathname);});
+  await page.goto('/#token=fixture-session');
+  await page.getByRole('button',{name:'Ask Koios'}).click();
+  const panel = page.getByRole('region',{name:'Local questions'});
+  const input = panel.getByLabel('Question');
+  await input.fill('What updates are available?');
+  await input.press('Enter');
+  await expect(panel).toContainText('28 packages need review');
+  await input.fill('Which ones?');
+  await input.press('Enter');
+  await expect(panel).toContainText('package-0 (1 → 2)');
+  await page.route('**/api/update-preview', route => {
+    const payload = route.request().postDataJSON();
+    expect(Object.keys(payload).sort()).toEqual(['package','report_id']);
+    expect(payload.package).toBe('package-0');
+    return route.fulfill({json:{action:{target:payload.package,parameters:{changes:[]}}}});
+  });
+  await input.fill('Preview update for package-0');
+  await input.press('Enter');
+  await expect(panel).toContainText('Simulated upgrade for package-0');
+  await page.route('**/api/definition-preview', route => route.fulfill({status:400,json:{error:'Definitions changed.'}}));
+  await panel.getByText('Preview definition refresh').click();
+  await expect(panel).toContainText('Definitions changed.');
+  await expect(panel.getByRole('region',{name:'Update preview'})).toHaveCount(0);
+  await input.fill('Preview package-0 && resume');
+  await input.press('Enter');
+  await expect(panel).toContainText('I can only answer questions');
+  expect(posts).toEqual(['/api/update-preview','/api/definition-preview']);
+});
