@@ -405,6 +405,12 @@ the package, and restores the retained earlier archive. Each worker exits
 after dpkg returns and before recording completion. The next process checks
 the isolated database, payload and archive hashes.
 
+Two additional runs stop between unpacking and configuration during upgrade
+and rollback. An unpacked package remains under review even when its files
+match the expected version. Each recovery attempt requires a fresh synthetic
+decision bound to the observed package state and transaction stage. Run
+`.venv/bin/python tests/package_drill_acceptance.py` to check all three runs.
+
 The sandbox has a read-only /usr, private network namespace and temporary
 package root. There is no fallback to host dpkg. Approvals are synthetic
 and the drill accepts no package or path arguments. This does not test

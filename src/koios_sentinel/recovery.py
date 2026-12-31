@@ -37,12 +37,12 @@ class Journal:
                 request_id TEXT PRIMARY KEY REFERENCES action_requests(id) ON DELETE CASCADE,
                 phase TEXT NOT NULL, updated TEXT NOT NULL, evidence TEXT NOT NULL)''')
 
-    def claim_drill(self, identifier, rollback=False, original=None, archives=None):
+    def claim_drill(self, identifier, rollback=False, original=None, archives=None, previous=None, unpack=False):
         if archives is None:
             action = fixture_action(rollback, original)
         else:
             from .package_drill import package_action
-            action = package_action(archives, original)
+            action = package_action(archives, original, previous, unpack)
             if rollback != bool(original):
                 raise ValueError('Invalid package drill direction')
         with self.store.connect() as db:

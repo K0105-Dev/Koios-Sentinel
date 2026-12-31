@@ -371,3 +371,11 @@ drill excludes host configuration and fails closed without Bubblewrap.
 The host database had no koios-drill entry after testing. 133 Python tests
 and the rebuilt Linux offline bundle acceptance checks passed. Live updates
 remain disabled.
+
+## Unconfigured package recovery
+
+The Debian drill now stops at the unpack/configure boundary in both
+directions. The restored payload can match version 1 while the package
+is still unpacked. That case stayed under review until a separate decision
+and verified installation. All three sandbox scenarios and 135 Python
+tests passed. No live package or running dpkg process was interrupted.

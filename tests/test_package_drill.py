@@ -40,3 +40,26 @@ class PackageRecoveryTests(unittest.TestCase):
             command = execute.call_args.args[0]
             self.assertEqual(command[:2], ['/usr/bin/bwrap', '--unshare-all'])
             self.assertNotIn('/etc', command)
+
+    def test_matching_file_without_configuration_is_not_restored(self):
+        with tempfile.TemporaryDirectory() as directory:
+            work = Path(directory)
+            payload = work / 'root' / PAYLOAD
+            payload.parent.mkdir(parents=True)
+            payload.write_bytes(b'1')
+            with patch('koios_sentinel.package_drill.run', return_value='install ok unpacked 1'):
+                self.assertEqual(inspect(work), 'unpacked-1')
+                payload.unlink()
+                self.assertEqual(inspect(work), 'unknown')
+
+    def test_consent_is_bound_to_package_state_and_stage(self):
+        with tempfile.TemporaryDirectory() as directory:
+            journal = Journal(Store(Path(directory)))
+            archives = {'1': 'first', '2': 'second'}
+            request = journal.policy.request(package_action(archives, unpack=True))
+            journal.policy.decide(request['id'], request['fingerprint'], True)
+            with self.assertRaises(ValueError):
+                journal.claim_drill(request['id'], archives=archives)
+            with self.assertRaises(ValueError):
+                journal.claim_drill(request['id'], archives=archives, previous='unpacked-1', unpack=True)
+            journal.claim_drill(request['id'], archives=archives, previous='1', unpack=True)
