@@ -136,3 +136,44 @@ export function Pilot({pilot, inspect}) {
     </section>)}
   </section>;
 }
+
+function gapCategory(reason) {
+  if (/^Heuristics\.Limits\.Exceeded/.test(reason)) return 'Scanner limits';
+  if (/permission denied|access denied|operation not permitted/i.test(reason)) return 'Access denied';
+  if (/^(symlink excluded|special file excluded|excluded mount|unsupported filename|unsupported newline)/i.test(reason)) return 'Excluded or unsupported';
+  if (/^Heuristics\.Encrypted/.test(reason)) return 'Encrypted';
+  if (/^(no scan result|scanner did not complete|enumeration stopped)/.test(reason)) return 'Missing results';
+  return 'Other';
+}
+
+export function ScanGaps({gaps}) {
+  const [category, setCategory] = useState('');
+  const [query, setQuery] = useState('');
+  const counts = new Map();
+  const term = query.trim().toLowerCase();
+  const rows = [];
+  for (const {path, reason} of gaps) {
+    const group = gapCategory(reason);
+    counts.set(group, (counts.get(group) || 0) + 1);
+    if ((!category || category === group) && (!term || path?.toLowerCase().includes(term))) {
+      rows.push([path, reason]);
+    }
+  }
+  return <>
+    <h3>Coverage gaps ({gaps.length})</h3>
+    {!!gaps.length && <>
+      <p>Gaps can include directories and special files excluded before the scanner counted files.</p>
+      <div className="record-controls">
+        <input type="search" aria-label="Search skipped paths" placeholder="Search skipped paths"
+          value={query} onChange={e => setQuery(e.target.value)}/>
+        <select aria-label="Gap reason" value={category} onChange={e => setCategory(e.target.value)}>
+          <option value="">All reasons ({gaps.length})</option>
+          {Array.from(counts, ([group, count]) =>
+            <option key={group} value={group}>{group} ({count})</option>)}
+        </select>
+      </div>
+      {rows.length ? <Records key={category+'|'+query} title="Skipped entries"
+        columns={['Path', 'Reported reason']} rows={rows}/> : <p>No skipped paths match these filters.</p>}
+    </>}
+  </>;
+}

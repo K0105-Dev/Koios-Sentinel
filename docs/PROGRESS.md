@@ -512,3 +512,11 @@ active claim was skipped, an uncertain result alerted once across two passes
 and an interrupted restoration was verified without replay. File paths were
 absent from the notification and redacted summary. 172 Python and 19 browser
 tests passed. The live vault remains disabled.
+
+### Scan coverage review
+
+The local dashboard now filters skipped entries by reason and path, preserving
+the original evidence in pages of 25. All 20 browser tests passed. The installed
+dashboard rendered the saved scheduled report in a local browser with 105 scanner
+limits, 22 access denials and four exclusions. This improves review only. The
+scan remains incomplete.

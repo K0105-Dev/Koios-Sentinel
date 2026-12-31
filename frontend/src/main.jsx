@@ -1,4 +1,4 @@
-import {Health, Inventory, Pilot} from './Evidence.jsx';
+import {Health, Inventory, Pilot, ScanGaps} from './Evidence.jsx';
 import React, {useEffect, useRef, useState} from 'react';
 import {createRoot} from 'react-dom/client';
 import './style.css';
@@ -200,7 +200,9 @@ function App() {
         {selected.related.map(item => <div className="queue-row" key={item.id}><strong>{item.app}{item.recheck && ' · Recheck'}</strong><span>{date(item.observed)}</span>
           <button disabled={item.id === selected.id} onClick={() => inspect(item.id)}>{item.id === selected.id ? 'Selected' : 'View evidence'}</button></div>)}
       </section>}
-      <h3>Findings ({selected.findings.length})</h3>{selected.observations && <section aria-label="Configuration evidence">{Object.entries(selected.observations).map(([name, evidence]) => <div key={name}><h3>{name}</h3><Badge value={evidence.status}/>{evidence.limitations.map((text,i) => <p key={i}>{text}</p>)}</div>)}</section>}{selected.findings.map((f,i) => <p key={i} className="danger-text">{f.path && <><code>{f.path}</code> — </>}{f.signature || f.summary}</p>)}<h3>Coverage gaps ({selected.skipped.length})</h3>{selected.skipped.map((s,i) => <p key={i}><code>{s.path}</code> — {s.reason}</p>)}{selected.errors.length > 0 && <><h3>Collection errors</h3>{selected.errors.map((e,i) => <p key={i}>{e}</p>)}</>}<details><summary>Full local report</summary><pre>{JSON.stringify(selected,null,2)}</pre></details></section>}
+      <h3>Findings ({selected.findings.length})</h3>{selected.observations && <section aria-label="Configuration evidence">{Object.entries(selected.observations).map(([name, evidence]) => <div key={name}><h3>{name}</h3><Badge value={evidence.status}/>{evidence.limitations.map((text,i) => <p key={i}>{text}</p>)}</div>)}</section>}{selected.findings.map((f,i) => <p key={i} className="danger-text">{f.path && <><code>{f.path}</code> — </>}{f.signature || f.summary}</p>)}
+      {selected.event_type === 'scan' ? <ScanGaps key={selected.id} gaps={selected.skipped}/> : <><h3>Coverage gaps ({selected.skipped.length})</h3>{selected.skipped.map((s,i) => <p key={i}><code>{s.path}</code> — {s.reason}</p>)}</>}
+      {selected.errors.length > 0 && <><h3>Collection errors</h3>{selected.errors.map((e,i) => <p key={i}>{e}</p>)}</>}<details><summary>Full local report</summary><pre>{JSON.stringify(selected,null,2)}</pre></details></section>}
       <footer><span className="dot"/> Built for local evidence. A completed scan is not a guarantee of safety.</footer>
     </main>
   </div>;

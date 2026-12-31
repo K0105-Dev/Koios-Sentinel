@@ -263,3 +263,27 @@ test('interrupted file move shows the paths and verified mode in local details',
   await expect(evidence).toContainText('0400');
   await expect(evidence.getByRole('button')).toHaveCount(0);
 });
+
+test('scan gaps retain raw reasons and reset pagination on filtering', async ({page}) => {
+  await page.route('**/api/reports/fixture-scan', async route => {
+    const response = await route.fetch();
+    const report = await response.json();
+    report.skipped = Array.from({length:26}, (_, i) => ({
+      path:'/files/archive-'+i, reason:'Heuristics.Limits.Exceeded.MaxFileSize'
+    }));
+    report.skipped.push({path:'/private/notes', reason:'[Errno 13] Permission denied'});
+    await route.fulfill({json:report});
+  });
+  await page.goto('/#token=fixture-session&report=fixture-scan');
+  const entries = page.getByRole('region', {name:'Skipped entries'});
+  await expect(entries.locator('tbody tr')).toHaveCount(25);
+  await entries.getByText('Next').click();
+  await expect(entries).toContainText('/private/notes');
+  await page.getByLabel('Gap reason').selectOption({label:'Access denied (1)'});
+  await expect(entries).toContainText('[Errno 13] Permission denied');
+  await page.getByLabel('Search skipped paths').fill('ARCHIVE-25');
+  await expect(page.getByText('No skipped paths match these filters.')).toBeVisible();
+  await page.getByLabel('Gap reason').selectOption({label:'Scanner limits (26)'});
+  await expect(entries.locator('tbody tr')).toHaveCount(1);
+  await expect(entries).toContainText('Heuristics.Limits.Exceeded.MaxFileSize');
+});
