@@ -101,6 +101,17 @@ class ReviewTests(unittest.TestCase):
         delay = datetime.fromisoformat(failed['next_attempt_at']) - datetime.now(timezone.utc)
         self.assertGreater(delay.total_seconds(), 3500)
 
+    def test_expired_before_reclaim_cannot_publish_or_set_cooldown(self):
+        self.queue.configure(True)
+        claim = self.queue.claim()
+        with self.store.connect() as db:
+            db.execute("UPDATE reviews SET lease_until = '2000-01-01T00:00:00+00:00'")
+        self.assertFalse(self.queue.finish(claim, result=response(self.report['id'])))
+        self.assertFalse(self.queue.finish(claim, error='usage_limit'))
+        self.assertIsNone(self.queue.status()['retry_after'])
+        replacement = self.queue.claim()
+        self.assertTrue(self.queue.finish(replacement, result=response(self.report['id'])))
+
     def test_atomic_claim_and_stale_worker_cannot_overwrite(self):
         self.queue.configure(True)
         with ThreadPoolExecutor(max_workers=2) as threads:

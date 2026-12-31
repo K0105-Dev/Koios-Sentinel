@@ -268,11 +268,13 @@ class ReviewQueue:
             delay = max(3600, delay)
         retry_at = (datetime.now(timezone.utc) + timedelta(seconds=delay)).isoformat() if error else None
         with self.store.connect() as db:
+            db.execute('BEGIN IMMEDIATE')
+            now = utcnow()
             updated = db.execute('''UPDATE reviews SET state = ?, result = ?, provider = 'codex',
                 last_error = ?, reviewed_at = ?, next_attempt_at = ?, lease_token = NULL, lease_until = NULL
-                WHERE report_id = ? AND state = 'reviewing' AND lease_token = ?''',
+                WHERE report_id = ? AND state = 'reviewing' AND lease_token = ? AND lease_until > ?''',
                 ('failed' if error else 'reviewed', json.dumps(result) if result is not None else None,
-                 error, None if error else utcnow(), retry_at, report_id, claim['lease_token']))
+                 error, None if error else now, retry_at, report_id, claim['lease_token'], now))
             if updated.rowcount:
                 if result is not None and claim['report']['event_type'] == 'monthly_review':
                     from .alerts import enqueue
@@ -297,7 +299,8 @@ class ReviewQueue:
                 saved = self.finish(claim, result=response)
                 outcomes.append({'report_id': claim['report']['id'], 'state': 'reviewed' if saved else 'superseded'})
             except ReviewError as exc:
-                self.finish(claim, error=str(exc))
-                outcomes.append({'report_id': claim['report']['id'], 'state': 'failed', 'error': str(exc)})
+                saved = self.finish(claim, error=str(exc))
+                outcomes.append({'report_id': claim['report']['id'], 'state': 'failed' if saved else 'superseded',
+                                 'error': str(exc) if saved else None})
                 break  # Outage/login/quota problems should not spend retries on the entire queue.
         return outcomes

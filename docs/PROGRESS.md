@@ -40,7 +40,7 @@ Source: the owner's Koios Sentinel implementation plan, dated 29 December 2026. 
 - Explicit opt-in, redacted exports, strict response schema, advisory-only suggestions and manual ChatGPT import/export.
 - Durable queue leases, one active reviewer, exponential retry/provider backoff, stale-worker rejection and interruption recovery.
 - Dashboard review results and failure/retry states; optional hourly user timer templates.
-- Local Codex CLI 0.180.0 is installed and reports ChatGPT sign-in. Actual feature-list inspection confirmed the requested tool-disable overrides are accepted. No model invocation or report upload was performed during this implementation.
+- Local Codex CLI 0.180.0 is installed and reports ChatGPT sign-in. Actual feature-list inspection confirmed the requested tool-disable overrides are accepted. A subsequent live test used one synthetic monthly report. No pilot reports were uploaded.
 - Stub-process tests verify payload redaction, CLI flags, API-key exclusion, timeout, failures, schema rejection and successful persistence. Live model behavior/runtime isolation remain rollout checks, not proven by the stubs.
 
 ## Implemented: local file-integrity observations
@@ -104,7 +104,7 @@ The owner requested an audible alarm when the entire project is finished and ver
 
 1. Extend the policy/audit foundation with adapter-verified facts, atomic single-use execution grants and crash reconciliation. No privileged executor until fresh OS authentication and interruption handling are validated.
 2. Wazuh live test-manager/agent integration, real-time forwarding and 5.x format support. Local integrity monitoring, 4.x export ingestion and evidence holds are implemented; live rootkit/file-change/offline-scanning acceptance remains outstanding.
-3. Add tray controls and validate live desktop session/notifications. Persistent interactive alert delivery and dashboard controls are implemented. The Codex review adapter, durable retry queue and validated responses are implemented; live-provider integration and unattended operation remain to be verified. No reports have been uploaded.
+3. Add tray controls and validate live desktop session/notifications. Persistent interactive alert delivery and dashboard controls are implemented. The Codex review adapter, durable retry queue and validated responses are implemented; live-provider integration and unattended operation remain to be verified. No actual device reports have been uploaded.
 4. Complete software inventory, health and diagnostics; incident grouping across apps. Scoped monthly baseline comparison and missing-evidence reporting are implemented; broader backend coverage and live scheduled rollout remain outstanding.
 5. Preview/recovery workflow, maintenance mode, durable interrupted-action handling, watchdog; named routine operations remain disabled until explicit owner enablement after the pilot.
 6. Update adapters and approval-aware application, fresh polkit authentication, rollback tests on a disposable system.
@@ -293,3 +293,19 @@ disk failure rollback and stop handling. The watcher checks the final 256
 committed bytes for rewrites. It cannot detect every in-place change or claim
 complete delivery across rotation. Live manager forwarding and endpoint
 acceptance remain outstanding.
+
+## Subscription review acceptance
+
+On 30 December 2026 the signed-in Codex CLI returned a validated review for
+one synthetic monthly snapshot in an isolated database. The test first supplied
+a missing provider executable and verified the cooldown. It advanced the test
+clock six minutes and reopened the queue for one real request. The result
+matched the report ID, assessed medium risk, suggested local inspection and
+created one monthly alert. The host queue remains disabled. No real laptop
+evidence or API key was supplied. This test covers provider recovery after a
+simulated failure. Real network interruption and runtime isolation still need
+independent verification.
+
+The subsequent expiry fix prevents an expired worker from publishing a result
+or setting a new provider cooldown even before another worker reclaims the job.
+125 Python tests passed. The live request was not repeated after this fix.
