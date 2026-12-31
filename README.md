@@ -181,7 +181,14 @@ For repeated checks:
 koios-sentinel integrity watch BASELINE_ID --interval 60
 ```
 
-The watcher records a report on the first observation and whenever findings or coverage change. Identical repeated observations are suppressed. Manual `check` always records a report. Emergency stop pauses watcher reads until resumed. Integrity monitoring remains active during maintenance mode. Polling can miss transient changes between checks; the planned Wazuh real-time agent is still a separate integration.
+The watcher records a report on the first observation and whenever findings or coverage change. Identical repeated observations are suppressed. Manual `check` always records a report. Emergency stop pauses watcher reads until resumed. Integrity monitoring remains active during maintenance mode. Linux inotify events wake the watcher early. It waits 250 ms to combine bursts,
+then compares a fresh snapshot with the accepted baseline. The interval sets
+the periodic fallback when notifications are unavailable or missed. Reports
+record the trigger and notification coverage. A change reverted before the
+snapshot can still be missed. A removed scope may need the periodic check
+to resume notifications. Choose scopes outside the Koios state directory
+that do not contain it, to prevent the watcher from reacting to its own writes.
+Wazuh agent integration is separate.
 
 After the normal service installation, install the optional per-baseline watcher:
 

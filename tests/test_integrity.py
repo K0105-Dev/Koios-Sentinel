@@ -134,5 +134,58 @@ class IntegrityTests(unittest.TestCase):
             self.integrity.get(baseline['id'])
 
 
+    def test_file_events_detect_nested_replacement_and_new_directory(self):
+        nested = self.scope / 'nested'
+        nested.mkdir()
+        config = nested / 'config'
+        config.write_text('before')
+        baseline = self.baseline()
+        watcher = self.integrity.watch(baseline['id'], interval=3)
+        self.addCleanup(watcher.close)
+        initial = next(watcher)
+        if not initial['event_watches']['watched']:
+            self.skipTest('inotify unavailable')
+        replacement = self.root / 'replacement'
+        replacement.write_text('after')
+        replacement.replace(config)
+        changed = next(watcher)
+        self.assertEqual(changed['trigger'], 'filesystem_event')
+        self.assertEqual(changed['change_counts']['modified'], 1)
+        new = nested / 'new'
+        new.mkdir()
+        (new / 'file').write_text('added')
+        created = next(watcher)
+        self.assertEqual(created['trigger'], 'filesystem_event')
+        self.assertEqual(created['event_watches']['watched'], 3)
+        (new / 'file').unlink()
+        self.assertEqual(next(watcher)['trigger'], 'filesystem_event')
+
+    def test_individual_file_and_periodic_fallback(self):
+        baseline = self.baseline([self.file])
+        watcher = self.integrity.watch(baseline['id'], interval=3)
+        self.addCleanup(watcher.close)
+        with patch('koios_sentinel.file_events.ctypes.CDLL', side_effect=OSError):
+            initial = next(watcher)
+            self.assertEqual(initial['event_watches'], {'watched': 0, 'unavailable': 1})
+            self.assertIn('Periodic checks', initial['limitations'][0])
+            self.file.write_text('periodic change')
+            with patch('koios_sentinel.file_events.time.sleep') as sleep:
+                self.assertEqual(next(watcher)['trigger'], 'periodic')
+                sleep.assert_called_once_with(3)
+        self.file.write_text('change after fallback')
+        with patch('koios_sentinel.file_events.time.sleep'):
+            recovered = next(watcher)
+        if recovered['event_watches']['watched']:
+            self.file.write_text('event change')
+            self.assertEqual(next(watcher)['trigger'], 'filesystem_event')
+
+    def test_state_overlap_cannot_create_feedback_loop(self):
+        path = self.store.directory / 'fixture'
+        path.write_text('fixture')
+        baseline = self.baseline([path])
+        with self.assertRaisesRegex(ValueError, 'overlaps'):
+            next(self.integrity.watch(baseline['id']))
+
+
 if __name__ == '__main__':
     unittest.main()

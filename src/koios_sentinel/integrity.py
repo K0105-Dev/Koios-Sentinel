@@ -13,6 +13,7 @@ import sqlite3
 import uuid
 import time
 
+from .file_events import FileEvents
 from .events import new_report, finish_report
 from .policy import Policy
 from .scanner import utcnow
@@ -47,7 +48,7 @@ def file_record(path, max_bytes):
                 'mtime_ns': after.st_mtime_ns}
 
 
-def snapshot(scopes, max_bytes=DEFAULT_MAX_BYTES):
+def snapshot(scopes, max_bytes=DEFAULT_MAX_BYTES, events=None):
     if type(max_bytes) is not int or max_bytes <= 0:
         raise ValueError('Integrity size limit must be positive')
     scope = list(dict.fromkeys(os.path.abspath(os.path.expanduser(str(path))) for path in scopes))
@@ -66,10 +67,14 @@ def snapshot(scopes, max_bytes=DEFAULT_MAX_BYTES):
             if stat.S_ISLNK(mode):
                 raise ValueError('Symlink excluded from integrity scope')
             if stat.S_ISDIR(mode):
+                if events is not None:
+                    events.register(path, directory=True)
                 with os.scandir(path) as entries:
                     for entry in entries:
                         visit(Path(entry.path))
             elif stat.S_ISREG(mode):
+                if events is not None and name in scope:
+                    events.register(path, directory=False)
                 result['files'][name] = file_record(path, max_bytes)
             else:
                 raise ValueError('Special file excluded from integrity scope')
@@ -166,17 +171,24 @@ class Integrity:
             Policy._audit(db, 'integrity_baseline_accepted', details={'baseline_id': identifier, 'fingerprint': displayed_fingerprint})
         return self.get(identifier)
 
-    def check(self, identifier, changes_only=False):
+    def check(self, identifier, changes_only=False, events=None, trigger=None):
         self.store.prune()
         Policy(self.store).prune()
         baseline = self.get(identifier)
         if not baseline['accepted_at']:
             raise ValueError('Accept the baseline explicitly before using it')
         data = baseline['snapshot']
-        report = compare(data, snapshot(data['scope'], data['max_bytes']))
+        report = compare(data, snapshot(data['scope'], data['max_bytes'], events))
+        if events is not None:
+            report.update(trigger=trigger, event_watches=events.status())
+            if events.unavailable or not events.watched:
+                report['limitations'] = ['Some filesystem notifications are unavailable. Periodic checks continue.']
         report['baseline_id'] = identifier
         state_key = 'integrity_last_result:' + identifier
-        digest = fingerprint({key: report[key] for key in ('status', 'coverage', 'findings', 'skipped', 'errors')})
+        observation = {key: report[key] for key in ('status', 'coverage', 'findings', 'skipped', 'errors')}
+        if events is not None:
+            observation['event_watches'] = report['event_watches']
+        digest = fingerprint(observation)
         if changes_only and self.store.setting(state_key) == digest:
             return None
         self.store.save(report)
@@ -191,8 +203,14 @@ class Integrity:
     def watch(self, identifier, interval=60):
         if type(interval) is not int or not 1 <= interval <= 3600:
             raise ValueError('Watch interval must be between 1 and 3600 seconds')
-        if not self.get(identifier)['accepted_at']:
+        baseline = self.get(identifier)
+        if not baseline['accepted_at']:
             raise ValueError('Accept the baseline explicitly before using it')
+        state = self.store.directory.resolve()
+        for scope in baseline['snapshot']['scope']:
+            path = Path(scope).resolve()
+            if state.is_relative_to(path) or path.is_relative_to(state):
+                raise ValueError('Watch scope overlaps the Koios state directory')
         # Serialize watchers for the same baseline; filename derives from a validated UUID.
         lock_id = str(uuid.UUID(identifier))
         with (self.store.directory / ('integrity-' + lock_id + '.lock')).open('a') as lock:
@@ -200,9 +218,14 @@ class Integrity:
                 fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
             except BlockingIOError as exc:
                 raise ValueError('A watcher already owns this baseline') from exc
+            trigger = 'initial'
             while True:
-                if not self.store.setting('emergency_stop', False):
-                    result = self.check(identifier, changes_only=True)
+                if self.store.setting('emergency_stop', False):
+                    time.sleep(interval)
+                    trigger = 'resume'
+                    continue
+                with FileEvents() as events:
+                    result = self.check(identifier, changes_only=True, events=events, trigger=trigger)
                     if result is not None:
                         yield result
-                time.sleep(interval)
+                    trigger = events.wait(interval)

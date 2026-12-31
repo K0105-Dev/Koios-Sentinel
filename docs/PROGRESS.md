@@ -425,3 +425,12 @@ Printing discovery and retries now compare CUPS queue acceptance. The
 pilot scheduler returned no configured destinations. Tests simulated a
 queue changing from rejecting to accepting jobs. Physical printer status
 and job completion are unverified. 148 Python and 17 browser tests passed.
+
+## Event-driven Linux integrity checks
+
+The optional baseline watcher now registers inotify watches while traversing
+approved scopes. Notifications trigger fresh snapshots and periodic fallback
+continues. Nested replacement, new directory coverage, unavailable watches and
+state-directory overlap are tested. 151 Python tests passed. The installed
+CLI reported a modified disposable file in 0.26 seconds with a 60-second
+interval. No persistent baseline was accepted or watcher enabled.

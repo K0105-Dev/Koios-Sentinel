@@ -107,7 +107,7 @@ def main(argv=None):
     show.add_argument('id')
     check = integrity_commands.add_parser('check', help='compare files to an accepted baseline')
     check.add_argument('id')
-    watch = integrity_commands.add_parser('watch', help='poll an accepted baseline and record changed observations')
+    watch = integrity_commands.add_parser('watch', help='watch an accepted baseline and record changed observations')
     watch.add_argument('id')
     watch.add_argument('--interval', type=positive, default=60)
     wazuh = commands.add_parser('wazuh', help='import local Wazuh 4.x manager alert exports')
