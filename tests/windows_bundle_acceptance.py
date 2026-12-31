@@ -36,6 +36,8 @@ with DashboardServer(store, 0, defender_state=state) as server:
     try:
         reports = get('reports')
         assert len(reports) == 3 and len(get('reviews')) == 3
+        known = [r for r in reports if r["signature_age_hours"] is not None]
+        assert len(known) == 1 and known[0]["signature_stale"] and 48 < known[0]["signature_age_hours"] < 50
         assert len(get('alerts')) == 1
         assert 'private-client' not in json.dumps(reports)
         assert all(r['status'] != 'completed' for r in reports)

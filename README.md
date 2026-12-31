@@ -451,6 +451,12 @@ local Defender permissions. The worker does not elevate. The stop flag blocks
 new attempts and cancels the command process. Defender engine cancellation
 has not been verified.
 
+Before each attempt the worker allows 15 seconds for a read-only
+[Get-MpComputerStatus](https://learn.microsoft.com/en-us/powershell/module/defender/get-mpcomputerstatus)
+query. The viewer flags antivirus definitions older than 48 hours at scan
+start. Missing, invalid or future timestamps leave age unknown. The scan can
+still proceed. Koios does not refresh definitions.
+
 Local JSON reports under `%LOCALAPPDATA%\Koios Sentinel\state\reports` use
 the version 2 event envelope. Coverage counts command checks only. Exit 2
 requires investigation and does not establish a detection. The worker retries

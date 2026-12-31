@@ -170,3 +170,18 @@ test('APT previews show dependencies and clear stale results', async ({page}) =>
   await expect(page.getByText('Package versions changed.')).toBeVisible();
   await expect(page.getByRole('region',{name:'Update preview'})).toHaveCount(0);
 });
+
+test('Defender distinguishes stale, threshold and unknown signatures', async ({page}) => {
+  await page.route('**/api/reports', route => route.fulfill({json:[49,48,null].map((age,i) => ({
+    event_type:'defender', id:String(i), started_at:'2026-01-01T00:00:00Z', status:'incomplete',
+    severity:'warning', coverage:{checked:1,discovered:1}, skipped_count:1, finding_count:0,
+    signature_age_hours:age, signature_stale:age > 48
+  }))}));
+  await page.goto('/#token=fixture-session');
+  const rows = page.getByRole('row').filter({hasText:'Microsoft Defender'});
+  await expect(rows.nth(0)).toContainText('49.0h old');
+  await expect(rows.nth(0)).toContainText('Older than 48 hours');
+  await expect(rows.nth(1)).toContainText('48.0h old');
+  await expect(rows.nth(1)).not.toContainText('Older than 48 hours');
+  await expect(rows.nth(2)).toContainText('Age unknown');
+});

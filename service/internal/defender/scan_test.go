@@ -60,8 +60,26 @@ func TestExportFixtures(t *testing.T) {
 	}
 	for _, code := range []int{0, 2, 5} {
 		event := Scan(context.Background(), "fixture", "private-client", 1, func(context.Context, string, ...string) (int, error) { return code, nil })
+		if code == 0 {
+			RecordSignature(event, time.Now().UTC().Add(-49*time.Hour).Format(time.RFC3339Nano))
+		}
 		if err := Save(dir, event); err != nil {
 			t.Fatal(err)
 		}
+	}
+}
+
+func TestSignatureTimestamp(t *testing.T) {
+	for _, stamp := range []string{"", "unknown", "2026-01-02T00:00:01Z", "0001-01-01T00:00:00Z"} {
+		e := Event{"started_at": "2026-01-02T00:00:00Z"}
+		RecordSignature(e, stamp)
+		if e["signature_age_hours"] != nil {
+			t.Fatal(e)
+		}
+	}
+	e := Event{"started_at": "2026-01-03T00:00:00Z", "exit_code": 2}
+	RecordSignature(e, "2026-01-01T00:00:00.0000000Z")
+	if e["signature_age_hours"] != float64(48) {
+		t.Fatal(e)
 	}
 }

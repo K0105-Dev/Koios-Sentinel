@@ -19,7 +19,10 @@ def decode(data, identifier):
             raise ValueError
         if r['schema_version'] != 2 or r['event_type'] != 'defender' or r['id'] != identifier:
             raise ValueError
-        if not re.fullmatch('[0-9a-f]{32}', identifier) or r['signature_age_hours'] is not None:
+        age = r['signature_age_hours']
+        if age is not None and (type(age) not in (int, float) or not 0 <= age <= 1_000_000):
+            raise ValueError
+        if not re.fullmatch('[0-9a-f]{32}', identifier):
             raise ValueError
         for key in ('started_at', 'finished_at'):
             stamp = datetime.fromisoformat(r[key])
@@ -51,12 +54,16 @@ def decode(data, identifier):
         elif r['errors'] != []:
             raise ValueError
         reason = 'Defender outcome ambiguous' if code == 2 else 'Per-file coverage and signature freshness unavailable'
+        if code == 0 and age is not None:
+            reason = 'Per-file coverage unavailable'
         if r['skipped'] != ([] if failed else [dict(path=folder, reason=reason)]):
             raise ValueError
         finding = dict(kind='review_required', summary='Defender requires review. A detection or scan error is possible.')
         if r['findings'] != ([finding] if code == 2 else []):
             raise ValueError
         r['limitations'] = ['Coverage counts Defender commands. File counts and signature freshness are unknown.']
+        if age is not None:
+            r['limitations'] = ['Coverage counts Defender commands. File counts are unknown.']
         return r
     except (ValueError, TypeError, OverflowError, RecursionError, ReviewError) as exc:
         raise ValueError('Invalid Defender event') from exc

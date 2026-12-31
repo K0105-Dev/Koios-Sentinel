@@ -40,7 +40,8 @@ class DefenderTests(unittest.TestCase):
     def test_invalid_or_contradictory_reports_never_enter_queue(self):
         for change in [dict(id='b'*32), dict(status='completed'), dict(severity='info'),
                        dict(scope=[]), dict(coverage={}), dict(extra='unexpected'),
-                       dict(exit_code=True), dict(started_at='invalid')]:
+                       dict(signature_age_hours=True), dict(signature_age_hours=-1), dict(signature_age_hours=float("nan")),
+                       dict(signature_age_hours=float("inf")), dict(exit_code=True), dict(started_at='invalid')]:
             self.path.write_text(json.dumps(self.event | change))
             self.assertEqual(ingest(self.store, self.root)['rejected'], 1)
         self.path.write_bytes(b'x'*65537)

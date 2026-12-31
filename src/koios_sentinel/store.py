@@ -112,6 +112,9 @@ def redacted(report):
                       coverage={'unit': 'files', 'discovered': report['files_discovered'], 'checked': report['files_scanned']},
                       signature_age_hours=report['signature']['age_hours'], signature_stale=report['signature']['stale'])
     else:
+        if report['event_type'] == 'defender':
+            age = report.get('signature_age_hours')
+            result.update(signature_age_hours=age, signature_stale=None if age is None else age > 48)
         coverage = report['coverage']
         if coverage['unit'] not in ('files', 'alerts', 'checks'):
             raise ValueError('Unsupported coverage unit')

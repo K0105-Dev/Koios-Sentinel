@@ -330,3 +330,11 @@ versions and emergency stop. It logs the simulation without granting approval.
 127 Python tests and 13 browser tests passed. A temporary inventory on the
 pilot machine confirmed dictionaries-common 1.31.4 to 1.31.5 in simulation.
 No packages were installed. The scheduled pilot still has 0 of 7 days recorded.
+
+## Defender signature age
+
+Added a bounded Windows PowerShell status query before each Defender scan.
+The dashboard flags definitions older than 48 hours at scan start. Missing
+timestamps preserve the previous unknown-age report format. Go tests, 127
+Python tests, 14 browser tests and the rebuilt Windows ZIP fixture acceptance
+test passed on Linux. Live Defender status and scans still need Windows validation.

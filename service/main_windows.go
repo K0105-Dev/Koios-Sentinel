@@ -80,7 +80,9 @@ func execute() error {
 					}
 				}
 			}()
+			stamp := defender.SignatureTimestamp(ctx)
 			event := defender.Scan(ctx, binary, scope, attempt, defender.Run)
+			defender.RecordSignature(event, stamp)
 			cancel()
 			if err := defender.Save(reports, event); err != nil {
 				return err
