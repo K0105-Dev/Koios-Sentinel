@@ -4,6 +4,8 @@ import tempfile
 import unittest
 from unittest.mock import patch
 
+from concurrent.futures import ThreadPoolExecutor
+from koios_sentinel.alerts import Alerts, notification_text
 from koios_sentinel.integrity import Integrity, file_record, snapshot
 from koios_sentinel.store import Store, redacted
 
@@ -99,6 +101,40 @@ class IntegrityTests(unittest.TestCase):
         self.assertIsNone(self.integrity.check(baseline['id'], changes_only=True))
         self.assertIsNotNone(self.integrity.check(baseline['id']))
         self.assertEqual(len(self.store.reports()), 3)
+
+    def test_concurrent_drift_reports_queue_one_private_alert(self):
+        identifier = self.baseline()['id']
+        alerts = Alerts(self.store)
+        self.integrity.check(identifier)
+        self.assertEqual(alerts.items(), [])
+        self.file.write_text('private contents')
+        with ThreadPoolExecutor(2) as workers:
+            reports = list(workers.map(self.integrity.check, [identifier, identifier]))
+        self.assertEqual(sum(bool(r.get('integrity_alert')) for r in reports), 1)
+        alert, = alerts.items()
+        self.assertEqual(alert['kind'], 'integrity_change')
+        report = self.store.get(alert['report_id'])
+        _, body = notification_text(report, alert['kind'])
+        self.assertIn('1 modified', body)
+        self.assertNotIn(self.file.name, body)
+        self.assertNotIn('private contents', body)
+        self.assertNotIn(report['findings'][0]['after']['sha256'], body)
+        alerts.choose(alert['id'], 'dismiss')
+        self.integrity.check(identifier)
+        self.assertEqual(Alerts(self.store).items(), [])
+        self.file.unlink()
+        self.integrity.check(identifier)
+        self.assertEqual(len(alerts.items()), 1)
+
+    def test_failed_queue_insert_rolls_back_observation(self):
+        identifier = self.baseline()['id']
+        self.file.unlink()
+        with patch('koios_sentinel.alerts.enqueue', side_effect=RuntimeError('failed')):
+            with self.assertRaises(RuntimeError):
+                self.integrity.check(identifier, changes_only=True)
+        self.assertEqual(self.store.reports(), [])
+        self.assertIsNotNone(self.integrity.check(identifier, changes_only=True))
+        self.assertEqual(len(Alerts(self.store).items()), 1)
 
     def test_watch_pauses_at_stop_and_resumes_without_reading_while_paused(self):
         baseline = self.baseline()

@@ -186,13 +186,25 @@ class Integrity:
         report['baseline_id'] = identifier
         state_key = 'integrity_last_result:' + identifier
         observation = {key: report[key] for key in ('status', 'coverage', 'findings', 'skipped', 'errors')}
-        if events is not None:
-            observation['event_watches'] = report['event_watches']
         digest = fingerprint(observation)
-        if changes_only and self.store.setting(state_key) == digest:
-            return None
-        self.store.save(report)
-        self.store.set_setting(state_key, digest)
+        watch_key = 'integrity_watch_status:' + identifier
+        with self.store.connect() as db:
+            db.execute('BEGIN IMMEDIATE')
+            if db.execute("SELECT 1 FROM settings WHERE key='emergency_stop' AND value!='false'").fetchone():
+                if changes_only:
+                    return None
+                raise InterruptedError('Emergency stop is active')
+            settings = dict(db.execute('SELECT key,value FROM settings WHERE key IN (?,?)', (state_key, watch_key)))
+            changed = settings.get(state_key) != json.dumps(digest)
+            watches = json.dumps(report.get('event_watches'), sort_keys=True)
+            if changes_only and not changed and (events is None or settings.get(watch_key) == watches):
+                return None
+            if changed and (report['findings'] or report['skipped']):
+                report['integrity_alert'] = True
+            self.store.insert_report(db, report)
+            db.execute('INSERT OR REPLACE INTO settings VALUES (?,?)', (state_key, json.dumps(digest)))
+            if events is not None:
+                db.execute('INSERT OR REPLACE INTO settings VALUES (?,?)', (watch_key, watches))
         return report
 
     def list(self):

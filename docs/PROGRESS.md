@@ -434,3 +434,12 @@ continues. Nested replacement, new directory coverage, unavailable watches and
 state-directory overlap are tested. 151 Python tests passed. The installed
 CLI reported a modified disposable file in 0.26 seconds with a 60-second
 interval. No persistent baseline was accepted or watcher enabled.
+
+## File integrity desktop alerts
+
+New differences and file coverage gaps now queue an integrity alert.
+The report, review, alert and comparison state commit together. Concurrent
+checks of identical evidence queued one alert. A failed alert insertion
+rolled back the observation so a later check could retry. 153 Python and
+17 browser tests passed. Persistent monitoring still requires owner selection
+and acceptance of a baseline.

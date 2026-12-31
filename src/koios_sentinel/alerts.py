@@ -10,7 +10,7 @@ from .scanner import utcnow
 
 
 def enqueue(db, report_id, kind):
-    if kind not in ('urgent_finding', 'rootcheck', 'scan_failed', 'monthly_review'):
+    if kind not in ('urgent_finding', 'rootcheck', 'scan_failed', 'monthly_review', 'integrity_change'):
         raise ValueError('Unsupported alert kind')
     now = utcnow()
     db.execute('''INSERT OR IGNORE INTO alerts (id, report_id, kind, created_at, due_at)
@@ -18,20 +18,27 @@ def enqueue(db, report_id, kind):
 
 
 def enqueue_report(db, report):
-    if report['severity'] == 'urgent':
+    if report['event_type'] == 'integrity' and report.get('integrity_alert'):
+        enqueue(db, report['id'], 'integrity_change')
+    elif report['severity'] == 'urgent':
         enqueue(db, report['id'], 'rootcheck' if report.get('rootkit_indicator_count', 0) else 'urgent_finding')
     elif report['event_type'] == 'scan' and report['status'] == 'failed' and report.get('attempt', 1) >= 2 and not report.get('deferred_reason'):
         enqueue(db, report['id'], 'scan_failed')
 
 
 def notification_text(report, kind, device_alias='This device'):
-    headings = {'urgent_finding': 'Urgent finding', 'rootcheck': 'Rootcheck evidence needs review',
+    headings = {'integrity_change': 'File integrity needs review', 'urgent_finding': 'Urgent finding', 'rootcheck': 'Rootcheck evidence needs review',
                 'scan_failed': 'Scan failed after retry', 'monthly_review': 'Monthly review ready'}
     if report.get('event_type') == 'watchdog':
         headings['urgent_finding'] = 'Scheduled worker needs attention'
     body = (f'{device_alias}: {headings[kind]}.\n'
             f"{len(report['findings'])} findings, {len(report['skipped'])} coverage gaps. "
             f"Status: {report['status']}.\nReport: {report['id']}")
+    if kind == 'integrity_change':
+        counts = report['change_counts']
+        body += (f"\n{counts['added']} added, {counts['modified']} modified, "
+                 f"{counts['deleted']} deleted, {counts['missing']} missing."
+                 "\nReview local evidence. Changes can be legitimate.")
     if report.get('event_type') == 'incident':
         from .incidents import SERVICE_RESULTS
         reason = report.get('evidence', {}).get('service_result')

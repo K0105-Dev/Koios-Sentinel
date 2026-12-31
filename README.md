@@ -181,6 +181,11 @@ For repeated checks:
 koios-sentinel integrity watch BASELINE_ID --interval 60
 ```
 
+New integrity findings and file coverage gaps queue a desktop alert with
+counts. Filenames and digests stay in the local report. Repeating the same
+check, including after dismissal, does not notify again until the observed
+state changes. Review the evidence before drawing conclusions about a change.
+
 The watcher records a report on the first observation and whenever findings or coverage change. Identical repeated observations are suppressed. Manual `check` always records a report. Emergency stop pauses watcher reads until resumed. Integrity monitoring remains active during maintenance mode. Linux inotify events wake the watcher early. It waits 250 ms to combine bursts,
 then compares a fresh snapshot with the accepted baseline. The interval sets
 the periodic fallback when notifications are unavailable or missed. Reports
