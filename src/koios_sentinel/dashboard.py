@@ -85,7 +85,7 @@ class Handler(BaseHTTPRequestHandler):
                 return
             store = self.server.store
             if path == '/api/status':
-                self.send_body(200, {'mode': 'observation',
+                self.send_body(200, {'mode': 'observation', 'diagnostics_available': self.server.defender_state is None,
                     'emergency_stop': ((self.server.defender_state / 'stopped').exists()
                         if self.server.defender_state is not None else store.setting('emergency_stop', False)),
                     'maintenance_mode': store.setting('maintenance_mode', False),
@@ -125,7 +125,8 @@ class Handler(BaseHTTPRequestHandler):
         if not self.check_origin() or not self.authenticated():
             return
         path = unquote(urlsplit(self.path).path)
-        if not path.startswith('/api/alerts/'):
+        diagnose = path == '/api/diagnose' and self.server.defender_state is None
+        if not diagnose and not path.startswith('/api/alerts/'):
             self.send_body(405, {'error': 'No host-changing endpoint is available'})
             return
         if self.headers.get('Content-Type') != 'application/json' or self.headers.get('Transfer-Encoding'):
@@ -138,6 +139,19 @@ class Handler(BaseHTTPRequestHandler):
                 return
             self.connection.settimeout(5)
             body = json.loads(self.rfile.read(length))
+            if diagnose:
+                from .incidents import Incidents
+                if not isinstance(body, dict) or set(body) != {'application', 'dependency'} or body['application'] not in (
+                        'Printing', 'File sharing', 'Other device'):
+                    raise ValueError('Choose a supported discovery category')
+                if not isinstance(body['dependency'], str) or not 1 <= len(body['dependency']) <= 80:
+                    raise ValueError('Enter a short local device alias')
+                if self.server.store.setting('emergency_stop', False):
+                    self.send_body(409, {'error': 'Emergency stop is active.'})
+                    return
+                report = Incidents(self.server.store).record(body['application'], 'discovery', body['dependency'].strip())
+                self.send_body(200, {'id': report['id']})
+                return
             if not isinstance(body, dict) or set(body) - {'action', 'minutes'} or body.get('action') not in ('dismiss', 'snooze', 'details'):
                 raise ValueError('Only alert acknowledgement controls are supported')
             result = self.server.alerts.choose(path.removeprefix('/api/alerts/'), body['action'], body.get('minutes', 15))

@@ -1,5 +1,6 @@
 """Local incident correlation with immutable per-observation reports."""
 from datetime import datetime, timedelta
+import ipaddress
 import json
 from pathlib import Path
 import re
@@ -12,7 +13,7 @@ KINDS = ('discovery', 'connection', 'timeout', 'unexpected_exit', 'failed_servic
 NETWORK = ('discovery', 'connection', 'timeout')
 
 
-def evidence(sysroot=Path('/sys'), proc=Path('/proc')):
+def evidence(sysroot=Path('/sys'), proc=Path('/proc'), resolver=Path('/etc/resolv.conf'), runner=command):
     facts = {'network': None, 'memory_pressure': None}
     try:
         links = [p for p in (sysroot / 'class/net').iterdir() if p.name != 'lo']
@@ -30,12 +31,35 @@ def evidence(sysroot=Path('/sys'), proc=Path('/proc')):
             facts['memory_pressure'] = free < total / 10
     except (OSError, ValueError, KeyError, IndexError):
         pass
+    facts.update(resolver_configured=None, ipv4_default_route=None, discovery_service=None)
+    try:
+        with resolver.open() as stream:
+            text = stream.read(65537)
+        if len(text) <= 65536:
+            entries = [line.split() for line in text.splitlines() if line.split()[:1] == ['nameserver']]
+            facts['resolver_configured'] = any(ipaddress.ip_address(row[1]) for row in entries)
+    except (OSError, ValueError, IndexError):
+        pass
+    try:
+        routes = (proc / 'net/route').read_text().splitlines()
+        if routes and routes[0].split()[:2] == ['Iface', 'Destination']:
+            facts['ipv4_default_route'] = any(
+                row[1] == '00000000' and row[7] == '00000000' and int(row[3], 16) & 1
+                for row in (line.split() for line in routes[1:]))
+    except (OSError, IndexError, ValueError):
+        pass
+    result = runner(['/usr/bin/systemctl', 'show', 'avahi-daemon.service', '--property=LoadState,ActiveState'])
+    fields = dict(line.split('=', 1) for line in result['text'].splitlines() if '=' in line)
+    if result['ok'] and fields.get('LoadState') == 'loaded' and fields.get('ActiveState') in ('active', 'inactive', 'failed'):
+        facts['discovery_service'] = fields['ActiveState']
     return facts
 
 
 def correlation(app, kind, dependency, facts):
     if kind in NETWORK and facts['network'] == 'links_down':
         return ['network', 'links_down'], 'All observed links are down. A wider outage is possible.'
+    if kind == 'discovery' and facts.get('discovery_service') == 'failed':
+        return ['service', 'avahi'], 'The local mDNS discovery service failed. Devices using other discovery methods may be unaffected.'
     if kind in NETWORK and dependency:
         return ['dependency', dependency], 'Failures may share a dependency. The cause is unconfirmed.'
     if kind == 'permission_denied':
@@ -71,7 +95,7 @@ class Incidents:
         report.update(application=app, symptom=kind, dependency=dependency, evidence=facts)
         report['coverage'].update(discovered=len(facts), checked=sum(v is not None for v in facts.values()))
         report['skipped'] = [dict(path=k, reason='Evidence unavailable') for k,v in facts.items() if v is None]
-        report['limitations'] = ['No DNS query, firewall decision or crash dump was collected. No repair was attempted.']
+        report['limitations'] = ['A configured resolver or route does not establish reachability. No DNS query, firewall decision or crash dump was collected. No repair was attempted.']
         with self.store.connect() as db:
             db.execute('BEGIN IMMEDIATE')
             if source_id and db.execute('SELECT 1 FROM incident_events WHERE source_id=?', (source_id,)).fetchone():

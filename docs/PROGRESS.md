@@ -309,3 +309,15 @@ independent verification.
 The subsequent expiry fix prevents an expired worker from publishing a result
 or setting a new provider cooldown even before another worker reclaims the job.
 125 Python tests passed. The live request was not repeated after this fix.
+
+## Missing-device diagnostics
+
+Added an authenticated Linux dashboard form for missing printers, shares and
+other devices. It records a local incident and checks link state, IPv4 default
+route, resolver configuration, memory pressure and Avahi service state. The
+device alias is a local grouping label. No device query occurs. This cannot
+confirm DNS resolution, firewall decisions or remote service availability.
+The real host probe returned all five observations. Avahi was inactive, which
+alone does not establish a fault. No settings were changed by the probe.
+126 Python tests and 12 browser tests passed, including access control, stop,
+alias privacy and opening the resulting timeline.

@@ -34,10 +34,45 @@ function ReviewResult({result}) {
     <small>Advisory only. This review cannot authorize or execute an action.</small></div>;
 }
 
+function Discovery({disabled, onReport}) {
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+  async function diagnose(event) {
+    event.preventDefault();
+    const body = Object.fromEntries(new FormData(event.currentTarget));
+    setBusy(true);
+    setError('');
+    try {
+      const result = await api('diagnose', {method:'POST', body:JSON.stringify(body)});
+      await onReport(result.id);
+    } catch (e) { setError(e.message); }
+    finally { setBusy(false); }
+  }
+  return <details className="panel discovery">
+    <summary>Missing a device or shared service?</summary>
+    <p>Check local network and discovery settings. Use the same alias for related failures. The alias stays local and is never contacted.</p>
+    <form className="record-controls" onSubmit={diagnose}>
+      <select name="application" aria-label="Affected service"><option>Printing</option><option>File sharing</option><option>Other device</option></select>
+      <input name="dependency" aria-label="Device alias" placeholder="Device alias" required maxLength={80}/>
+      <button disabled={busy || disabled}>{busy ? 'Checking…' : 'Diagnose now'}</button>
+    </form>
+    {error && <p role="alert">{error}</p>}
+  </details>;
+}
+
+function IncidentEvidence({facts}) {
+  const labels = {network:'Network link', memory_pressure:'Memory pressure', resolver_configured:'DNS resolver configured', ipv4_default_route:'IPv4 default route', discovery_service:'Avahi discovery service'};
+  const value = v => v == null ? 'Unavailable' : typeof v === 'boolean' ? (v ? 'Yes' : 'No') : v.replaceAll('_',' ');
+  return <section aria-label="Local diagnostic checks"><h3>Local diagnostic checks</h3>
+    {Object.entries(labels).map(([key,label]) => <div key={key} className="queue-row"><strong>{label}</strong><span>{value(facts[key])}</span></div>)}
+  </section>;
+}
+
 function App() {
   const [data, setData] = useState(null);
   const [error, setError] = useState('');
   const [selected, setSelected] = useState(null);
+  useEffect(() => { if (selected) document.querySelector('.detail')?.scrollIntoView(); }, [selected]);
   const [tab, setTab] = useState('scans');
   const [loading, setLoading] = useState(false);
   async function refresh() {
@@ -75,6 +110,7 @@ function App() {
         <div><span>URGENT REPORTS</span><strong className={urgent ? 'danger-text' : ''}>{urgent}</strong><small>Among the latest 100 reports</small></div>
         <div><span>AWAITING REVIEW</span><strong>{pending}</strong><small>{data?.status.cloud_review_enabled ? 'Pending or waiting to retry' : 'Stored locally until configured'}</small></div>
       </section>
+      {tab === 'scans' && data?.status.diagnostics_available && <Discovery disabled={data.status.emergency_stop} onReport={async id => {await refresh(); await inspect(id);}}/>}
       {data?.jobs.jobs.length > 0 && <section className="panel" aria-label="Scheduled scans"><div className="panel-heading"><h2>Scheduled scans</h2><span>Local observation</span></div>
         {data.jobs.jobs.map(job => <div className="queue-row" key={job.name}><div><strong>Weekly filesystem scan</strong><p>{job.enabled ? 'Due: ' + date(job.next_due) : 'Schedule disabled'}{job.reason && ' · ' + job.reason.replaceAll('_', ' ')}</p><small>Runs on verified external power with load and memory checks. Deferred work remains due.</small></div><Badge value={job.enabled ? job.state : 'disabled'}/></div>)}
       </section>}
@@ -99,7 +135,8 @@ function App() {
       {tab === 'audit' && data && <section className="panel"><div className="panel-heading"><h2>Activity log</h2><span>Local proposals and decisions</span></div>{!data.audit.length ? <Empty>No actions or control changes recorded.</Empty> : data.audit.map(a => <div className="audit-row" key={a.sequence}><time>{date(a.time)}</time><strong>{a.event.replaceAll('_',' ')}</strong><details><summary>Evidence</summary><pre>{JSON.stringify(a.details, null, 2)}</pre></details></div>)}</section>}
       {selected && <section className="panel detail" aria-label="Report details"><div className="panel-heading"><h2>Report details</h2><button onClick={() => setSelected(null)}>Close</button></div><Badge value={selected.status}/><p>{eventNames[selected.event_type] || selected.event_type}</p><p>Selected scope: {selected.scope.join(', ')}</p>{selected.limitations?.map((text,i) => <p key={i} className="notice">{text}</p>)}{selected.event_type === 'inventory' && <Inventory key={selected.id} report={selected}/>}
       {selected.event_type === 'health' && <Health key={selected.id} readings={selected.readings}/>}
-            {selected.related && <section aria-label="Incident timeline"><h3>Related failures</h3>
+            {selected.event_type === 'incident' && <IncidentEvidence facts={selected.evidence}/>}
+      {selected.related && <section aria-label="Incident timeline"><h3>Related failures</h3>
         {selected.dependency && <p>Shared dependency: {selected.dependency}</p>}
         {selected.related.map(item => <div className="queue-row" key={item.id}><strong>{item.app}</strong><span>{date(item.observed)}</span>
           <button disabled={item.id === selected.id} onClick={() => inspect(item.id)}>{item.id === selected.id ? 'Selected' : 'View evidence'}</button></div>)}

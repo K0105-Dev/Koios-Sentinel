@@ -52,6 +52,24 @@ class DashboardTests(unittest.TestCase):
         self.assertEqual(headers['Cache-Control'], 'no-store')
         self.assertIn("frame-ancestors 'none'", headers['Content-Security-Policy'])
 
+    def test_discovery_requires_auth_and_respects_stop(self):
+        def post(auth=True, **extra):
+            return self.request('/api/diagnose', method='POST', auth=auth,
+                headers={'Content-Type':'application/json'},
+                data=json.dumps(dict(application='Printing', dependency='private-alias') | extra).encode())
+        self.assertEqual(post(False)[0], 401)
+        self.assertEqual(post(command='repair')[0], 400)
+        self.assertEqual(post(application='other')[0], 400)
+        self.store.set_setting('emergency_stop', True)
+        self.assertEqual(post()[0], 409)
+        self.assertFalse(self.store.reports())
+        self.store.set_setting('emergency_stop', False)
+        code, data, _ = post()
+        self.assertEqual(code, 200)
+        report = self.store.get(json.loads(data)['id'])
+        self.assertEqual(report['dependency'], 'private-alias')
+        self.assertNotIn(b'private-alias', self.request('/api/reports')[1])
+
     def test_offline_endpoints_and_no_mutation(self):
         for path in ('reports', 'reviews', 'audit', 'holds', 'alerts'):
             self.assertEqual(json.loads(self.request('/api/' + path)[1]), [])
