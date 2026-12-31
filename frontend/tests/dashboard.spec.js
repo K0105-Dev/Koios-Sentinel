@@ -154,3 +154,19 @@ test('diagnose a missing device and inspect local evidence', async ({page}) => {
   await expect(checks).toContainText('Avahi discovery service');
   await expect(page.getByRole('region',{name:'Incident timeline'})).toContainText('Office NAS');
 });
+
+test('APT previews show dependencies and clear stale results', async ({page}) => {
+  await page.goto('/#token=fixture-session');
+  await page.getByRole('row').filter({hasText:'Software inventory'}).getByRole('button').click();
+  await page.route('**/api/update-preview', route => {
+    const {package:name} = route.request().postDataJSON();
+    if (name !== 'package-0') return route.fulfill({status:400,json:{error:'Package versions changed.'}});
+    return route.fulfill({json:{action:{target:name,parameters:{urgency:'unknown',restart:'unknown',
+      recovery:'Review dependencies',changes:[{package:'dependency',installed:null,candidate:'3'}]}}}});
+  });
+  await page.getByRole('button', {name:'Preview package-0',exact:true}).click();
+  await expect(page.getByRole('table',{name:'Proposed changes'})).toContainText('New package');
+  await page.getByRole('button', {name:'Preview package-1',exact:true}).click();
+  await expect(page.getByText('Package versions changed.')).toBeVisible();
+  await expect(page.getByRole('region',{name:'Update preview'})).toHaveCount(0);
+});

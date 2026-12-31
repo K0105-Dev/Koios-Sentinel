@@ -61,3 +61,25 @@ def apt_preview(package, runner=command):
         'simulation_only': True,
     }, 'Review cached APT upgrade and dependency changes', requires_elevation=True,
         update_class='unclassified', disruptive=True, reversible=False)
+
+
+def inventory_preview(policy, report_id, package):
+    """Only simulate the exact cached offer selected in a local inventory."""
+    store = policy.store
+    if store.setting('emergency_stop', False):
+        raise ValueError('Emergency stop is active.')
+    report = store.get(report_id)
+    if not report or report['event_type'] != 'inventory':
+        raise ValueError('Inventory report unavailable')
+    matches = [row for row in report['packages'].get('apt', []) if row['name'] == package]
+    if len(matches) != 1 or matches[0]['state'] != 'review_required':
+        raise ValueError('Select a unique APT offer requiring review')
+    offer = matches[0]
+    action = apt_preview(package)
+    target = next(row for row in action.parameters['changes'] if row['package'] == package)
+    if (target['installed'], target['candidate']) != (offer['version'], offer['candidate']):
+        raise ValueError('Package versions changed. Collect a new inventory before reviewing.')
+    result = policy.preview(action)
+    with store.connect() as db:
+        policy._audit(db, 'update_simulated', details={'report_id': report_id, **result})
+    return result

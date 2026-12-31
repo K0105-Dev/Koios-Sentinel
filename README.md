@@ -369,6 +369,11 @@ can also run without the tray using `desktop` on its own.
 
 ### Preview an APT upgrade
 
+In the Linux dashboard, open a Software inventory report and select **Preview**
+next to an APT offer. The dashboard checks both versions against the report,
+shows the simulated dependency changes and records the result in local history.
+If versions changed, collect a fresh inventory. Preview creates no approval request.
+
 Run `koios-sentinel update-preview PACKAGE` to inspect the cached candidate,
 affected packages, versions and recovery limitations. Add `--request` to record
 a simulation-only review request. APT runs with simulation and removal protection.

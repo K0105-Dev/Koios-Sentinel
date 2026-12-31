@@ -4,6 +4,7 @@ import json
 import mimetypes
 from pathlib import Path
 import secrets
+from threading import Lock
 from urllib.parse import unquote, urlsplit
 
 from .alerts import Alerts
@@ -17,6 +18,7 @@ class DashboardServer(ThreadingHTTPServer):
 
     def __init__(self, store, port=8765, token=None, web_root=None, defender_state=None):
         self.store = store
+        self.preview_lock = Lock()
         self.policy = Policy(store)
         self.reviews = ReviewQueue(store)
         self.alerts = Alerts(store)
@@ -126,7 +128,8 @@ class Handler(BaseHTTPRequestHandler):
             return
         path = unquote(urlsplit(self.path).path)
         diagnose = path == '/api/diagnose' and self.server.defender_state is None
-        if not diagnose and not path.startswith('/api/alerts/'):
+        preview = path == '/api/update-preview' and self.server.defender_state is None
+        if not diagnose and not preview and not path.startswith('/api/alerts/'):
             self.send_body(405, {'error': 'No host-changing endpoint is available'})
             return
         if self.headers.get('Content-Type') != 'application/json' or self.headers.get('Transfer-Encoding'):
@@ -139,6 +142,20 @@ class Handler(BaseHTTPRequestHandler):
                 return
             self.connection.settimeout(5)
             body = json.loads(self.rfile.read(length))
+            if preview:
+                from .updates import inventory_preview
+                if not isinstance(body, dict) or set(body) != {'report_id', 'package'} or not all(
+                        isinstance(v, str) and 0 < len(v) <= 256 for v in body.values()):
+                    raise ValueError('Choose a package from an inventory report')
+                if not self.server.preview_lock.acquire(blocking=False):
+                    self.send_body(409, {'error': 'Another preview is running.'})
+                    return
+                try:
+                    result = inventory_preview(self.server.policy, body['report_id'], body['package'])
+                finally:
+                    self.server.preview_lock.release()
+                self.send_body(200, result)
+                return
             if diagnose:
                 from .incidents import Incidents
                 if not isinstance(body, dict) or set(body) != {'application', 'dependency'} or body['application'] not in (

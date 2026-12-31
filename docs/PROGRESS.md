@@ -321,3 +321,12 @@ The real host probe returned all five observations. Avahi was inactive, which
 alone does not establish a fault. No settings were changed by the probe.
 126 Python tests and 12 browser tests passed, including access control, stop,
 alias privacy and opening the resulting timeline.
+
+## Dashboard APT previews
+
+The Linux inventory view now simulates a selected cached APT offer. The
+authenticated endpoint rejects concurrent previews, unlisted packages, stale
+versions and emergency stop. It logs the simulation without granting approval.
+127 Python tests and 13 browser tests passed. A temporary inventory on the
+pilot machine confirmed dictionaries-common 1.31.4 to 1.31.5 in simulation.
+No packages were installed. The scheduled pilot still has 0 of 7 days recorded.

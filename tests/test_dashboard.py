@@ -40,6 +40,40 @@ class DashboardTests(unittest.TestCase):
         with response:
             return response.status, response.read(), response.headers
 
+    def test_offer_preview(self):
+        from unittest.mock import patch
+        from koios_sentinel.inventory import collect
+        from koios_sentinel.updates import apt_preview
+        packages = 'Listing...\napp/now 1 amd64 [installed,upgradable to: 2]\n'
+        report = collect(self.store, lambda argv: dict(ok=argv[0] == 'apt', text=packages))
+        def post(auth=True, **fields):
+            payload = dict(report_id=report['id'], package='app')
+            payload.update(fields)
+            return self.request('/api/update-preview', auth=auth, method='POST',
+                                headers={'Content-Type': 'application/json'},
+                                data=json.dumps(payload).encode())[:2]
+        self.assertEqual(post(False)[0], 401)
+        self.assertEqual(post(install=True)[0], 400)
+        with self.server.preview_lock:
+            self.assertEqual(post()[0], 409)
+        def plan(version):
+            lines = ['  Installed: 1\n  Candidate: ' + version, '',
+                     f'1 upgraded, 0 newly installed, 0 to remove and 0 not upgraded.\nInst app [1] ({version} stable [amd64])\nConf app ({version} stable [amd64])']
+            return apt_preview('app', lambda argv: dict(ok=True, text=lines.pop(0)))
+        with patch('koios_sentinel.updates.apt_preview') as probe:
+            self.assertEqual(post(package='unknown')[0], 400)
+            probe.assert_not_called()
+            probe.return_value = plan('3')
+            self.assertIn(b'versions changed', post()[1])
+            probe.return_value = plan('2')
+            status, body = post()
+            self.assertEqual(status, 200)
+            self.assertFalse(json.loads(body)['executable'])
+            self.assertEqual(self.server.policy.history()[0]['event'], 'update_simulated')
+            self.server.policy.control('emergency_stop', True)
+            self.assertIn(b'Emergency stop', post()[1])
+            self.assertEqual(probe.call_count, 2)
+
     def test_requires_token_and_checks_host_origin(self):
         self.assertEqual(self.request('/api/reports', auth=False)[0], 401)
         self.assertEqual(self.request('/api/status', headers={'Authorization': 'Bearer wrong'})[0], 401)

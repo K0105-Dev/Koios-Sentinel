@@ -1,4 +1,4 @@
-import React, {useState} from 'react';
+import React, {useState, useRef} from 'react';
 
 const states = {
   review_required: 'Needs review', updater_unverified: 'Updater unverified',
@@ -24,13 +24,29 @@ function Records({title, columns, rows}) {
   </section>;
 }
 
-export function Inventory({report}) {
+export function Inventory({report, api, stopped}) {
+  const [preview, setPreview] = useState(null);
+  const [pending, setPending] = useState('');
+  const [error, setError] = useState('');
+  const result = useRef(null);
+  async function simulate(name) {
+    result.current.scrollIntoView({block:"start"});
+    setPending(name);
+    setError('');
+    setPreview(null);
+    try {
+      setPreview(await api('update-preview', {method:'POST', body:JSON.stringify({report_id:report.id, package:name})}));
+    } catch (e) { setError(e.message); }
+    finally { setPending(''); }
+  }
   const [query, setQuery] = useState('');
   const [filter, setFilter] = useState(report.package_counts.review_required ? 'review_required' : '');
   const rows = Object.entries(report.packages).flatMap(([source, packages]) => packages
     .filter(p => (!filter || p.state === filter) && p.name.toLowerCase().includes(query.trim().toLowerCase()))
     .map(p => [p.name, source, p.architecture || p.branch || p.revision, p.version,
-      p.candidate, states[p.state], p.classification, p.restart]));
+      p.candidate, states[p.state], p.classification, p.restart,
+      source === 'apt' && p.state === 'review_required' ?
+        <button disabled={!!pending || stopped} aria-label={'Preview ' + p.name} onClick={() => simulate(p.name)}>Preview</button> : '—']));
   return <section aria-label="Software evidence">
     <h3>{report.package_counts.installed} packages recorded</h3>
     <p>{report.restart === 'requested' ? 'A system reboot was requested.' : 'System restart requirements are unknown.'}</p>
@@ -41,8 +57,20 @@ export function Inventory({report}) {
         {Object.entries(states).map(([key, label]) => <option key={key} value={key}>{label} ({report.package_counts[key]})</option>)}
       </select>
     </div>
+    <div ref={result}/>
+    {pending && <p role="status">Simulating {pending}…</p>}
+    {error && <p role="alert">{error}</p>}
+    {preview && <section aria-label="Update preview" className="notice">
+      <h3>Simulated upgrade for {preview.action.target}</h3>
+      <p>No packages were changed. Installation would require owner approval and fresh system authentication.</p>
+      <p>Urgency: {preview.action.parameters.urgency} · Restart: {preview.action.parameters.restart}</p>
+      <p>{preview.action.parameters.recovery}</p>
+      <Records title="Proposed changes" columns={['Package','Installed','Candidate','Source','Classification']}
+        rows={preview.action.parameters.changes.map(c => [c.package,c.installed ?? 'New package',c.candidate,c.source,c.classification])}/>
+      <button onClick={() => setPreview(null)}>Close preview</button>
+    </section>}
     <Records key={filter+'|'+query} title="Packages" rows={rows}
-      columns={['Package','Source','Arch / branch / revision','Installed','Candidate','Status','Classification','Restart']}/>
+      columns={['Package','Source','Arch / branch / revision','Installed','Candidate','Status','Classification','Restart','Simulation']}/>
   </section>;
 }
 
