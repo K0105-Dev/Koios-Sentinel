@@ -22,6 +22,8 @@ Conf app (2 stable [amd64])"""
 
     def run_command(self, argv):
         self.calls.append(argv)
+        if argv[0].endswith('dpkg-query'):
+            return dict(ok=True, text='app\t1\tinstall ok installed')
         if argv[0].endswith('apt-cache'):
             return dict(ok=True, text='app:\n  Installed: 1\n  Candidate: 2\n')
         if argv[0].endswith('dpkg'):
@@ -71,3 +73,11 @@ Conf app (2 stable [amd64])"""
         req = self.policy.request(apt_preview('app', self.run_command))
         with patch('koios_sentinel.updates.apt_preview', return_value=apt_preview('app', self.run_command)):
             self.assertEqual(self.policy.decide(req['id'], req['fingerprint'], True)['state'], 'cancelled')
+
+    def test_unconfigured_or_unknown_database_blocks_preview(self):
+        for text in ['', 'app\t1\tinstall ok half-configured', 'other\t3\tinstall reinstreq installed']:
+            def runner(argv):
+                self.assertEqual(argv[0], '/usr/bin/dpkg-query')
+                return dict(ok=True, text=text)
+            with self.assertRaises(ValueError):
+                apt_preview('app', runner)

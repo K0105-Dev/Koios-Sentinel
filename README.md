@@ -367,6 +367,16 @@ matching service in `~/.config/systemd/user/`. The tray helper requires
 GTK 3 and PyGObject for /usr/bin/python3. The dashboard and notification loop
 can also run without the tray using `desktop` on its own.
 
+### Debian package configuration
+
+Software inventory checks dpkg separately from the APT offer list. The local
+dashboard shows unpacked, half-installed, half-configured, pending trigger
+and reinstallation states. These can be temporary during an active update.
+Let that update finish before collecting another inventory. Retained
+configuration files after removal are normal. Package names stay local.
+The CLI and dashboard recheck dpkg before each APT simulation and stop
+if the result is unavailable or any package needs configuration review.
+
 ### Preview an APT upgrade
 
 In the Linux dashboard, open a Software inventory report and select **Preview**

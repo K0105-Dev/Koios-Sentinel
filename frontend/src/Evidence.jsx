@@ -48,6 +48,12 @@ export function Inventory({report, api, stopped}) {
       source === 'apt' && p.state === 'review_required' ?
         <button disabled={!!pending || stopped} aria-label={'Preview ' + p.name} onClick={() => simulate(p.name)}>Preview</button> : '—']));
   return <section aria-label="Software evidence">
+    {report.dpkg_issues == null ? <p>Debian package configuration was not verified.</p> :
+      report.dpkg_issues.length > 0 ? <section className="notice">
+        <p>Package configuration is incomplete. If an update is running, let it finish and collect a fresh inventory.</p>
+        <Records title="Debian packages needing review" columns={['Package','Version','State','Reinstallation required']}
+          rows={report.dpkg_issues.map(p => [p.name,p.version,p.state,p.reinstall_required ? 'Yes' : 'No'])}/>
+      </section> : <p>No incomplete Debian package states were reported.</p>}
     <h3>{report.package_counts.installed} packages recorded</h3>
     <p>{report.restart === 'requested' ? 'A system reboot was requested.' : 'System restart requirements are unknown.'}</p>
     <div className="record-controls">

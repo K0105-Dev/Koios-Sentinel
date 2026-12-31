@@ -6,6 +6,28 @@ from .events import new_report, finish_report
 from .system_snapshot import command
 
 
+def dpkg_issues(runner=command):
+    result = runner(['/usr/bin/dpkg-query', '-W', '-f=${binary:Package}\\t${Version}\\t${Status}\\n'])
+    if not result['ok'] or not result['text'].strip():
+        raise ValueError('Package configuration status unavailable')
+    issues = []
+    for line in result['text'].splitlines():
+        fields = line.split('\t')
+        if len(fields) != 3 or not fields[0]:
+            raise ValueError('Unrecognized package status')
+        name, version, status = fields
+        parts = status.split()
+        if (len(parts) != 3 or parts[0] not in ('unknown', 'install', 'hold', 'deinstall', 'purge')
+                or parts[1] not in ('ok', 'reinstreq')
+                or parts[2] not in ('not-installed', 'config-files', 'installed', 'half-installed',
+                                    'unpacked', 'half-configured', 'triggers-awaited', 'triggers-pending')):
+            raise ValueError('Unrecognized package status')
+        if parts[1] == 'reinstreq' or parts[2] not in ('not-installed', 'config-files', 'installed'):
+            issues.append(dict(name=name, version=version or None, state=parts[2],
+                               reinstall_required=parts[1] == 'reinstreq'))
+    return issues
+
+
 def apt_rows(text):
     lines = text.splitlines()
     if not lines or not lines[0].startswith('Listing') or len(lines) == 1:
@@ -57,8 +79,8 @@ BACKENDS = {
 
 
 def collect(store, runner=command, marker=Path('/run/reboot-required')):
-    report = new_report('inventory', BACKENDS, 'checks')
-    report['coverage']['discovered'] = len(BACKENDS)
+    report = new_report('inventory', [*BACKENDS, 'dpkg'], 'checks')
+    report['coverage']['discovered'] = len(report['scope'])
     report['packages'] = {}
     counts = dict(installed=0, review_required=0, updater_unverified=0,
                   update_unknown=0, no_cached_offer=0)
@@ -85,6 +107,19 @@ def collect(store, runner=command, marker=Path('/run/reboot-required')):
             report['skipped'].append(dict(path=backend, reason='Installed versions only. Update availability unknown.'))
     if not report['coverage']['checked']:
         report['errors'].append('No supported package inventory was available')
+    if any(store.setting(key, False) for key in ('emergency_stop', 'maintenance_mode')):
+        raise InterruptedError('Inventory paused by local controls')
+    try:
+        issues = dpkg_issues(runner)
+    except ValueError as exc:
+        report['dpkg_issues'] = None
+        report['skipped'].append(dict(path='dpkg', reason=str(exc)))
+    else:
+        report['dpkg_issues'] = issues
+        report['coverage']['checked'] += 1
+        if issues:
+            report['findings'].append(dict(kind='package_state',
+                summary=f'{len(issues)} Debian package records need configuration review'))
     report['skipped'].append(dict(path='other software', reason='Standalone applications and other package managers are outside this inventory'))
     report['restart'] = 'requested' if marker.is_file() else 'unknown'
     for key, message in [('review_required', 'cached update offers require review'),

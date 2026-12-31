@@ -13,6 +13,7 @@ class InventoryTests(unittest.TestCase):
         self.store = Store(Path(temp.name))
         self.marker = Path(temp.name) / 'reboot'
         self.outputs = {
+            '/usr/bin/dpkg-query': 'private\t1\tinstall ok installed\nother\t2\tdeinstall ok config-files',
             'apt': 'Listing...\nprivate/now 1 amd64 [installed,upgradable to: 2]\nother/now 3 all [installed,local]',
             'snap': 'Name Version Rev Tracking Publisher Notes\nsecret 2 14 stable pub -',
             'flatpak': 'personal\t1\tstable\tuser',
@@ -41,6 +42,7 @@ class InventoryTests(unittest.TestCase):
     def test_bad_rows_do_not_silently_truncate_coverage(self):
         self.outputs['apt'] += '\nmalformed'
         self.outputs.update(snap=None, flatpak=None)
+        self.outputs['/usr/bin/dpkg-query'] = None
         r = self.run_inventory()
         self.assertEqual(r['status'], 'failed')
         self.assertEqual(r['packages'], {})
@@ -53,3 +55,21 @@ class InventoryTests(unittest.TestCase):
                 collect(self.store, lambda argv: self.fail('unexpected command'))
             self.store.set_setting(key, False)
         self.assertEqual(self.store.reports(), [])
+
+    def test_incomplete_states_are_local_and_distinct_from_residual_config(self):
+        self.outputs['/usr/bin/dpkg-query'] += (
+            '\npartial:amd64\t2\tinstall ok unpacked\nbroken\t1\thold reinstreq installed'
+            '\nwaiting\t3\tinstall ok triggers-awaited\nheld\t4\thold ok installed')
+        report = self.run_inventory()
+        issues = report['dpkg_issues']
+        self.assertEqual([i['name'] for i in issues], ['partial:amd64', 'broken', 'waiting'])
+        self.assertTrue(issues[1]['reinstall_required'])
+        self.assertNotIn('partial:amd64', json.dumps(redacted(report)))
+        self.assertIn('package_state', [f['kind'] for f in report['findings']])
+
+    def test_bad_dpkg_data_never_implies_complete_configuration(self):
+        for raw in [None, '', 'app\t1\tinstall ok unexpected', 'short']:
+            self.outputs['/usr/bin/dpkg-query'] = raw
+            report = self.run_inventory()
+            self.assertIsNone(report['dpkg_issues'])
+            self.assertIn('dpkg', [gap['path'] for gap in report['skipped']])

@@ -379,3 +379,10 @@ directions. The restored payload can match version 1 while the package
 is still unpacked. That case stayed under review until a separate decision
 and verified installation. All three sandbox scenarios and 135 Python
 tests passed. No live package or running dpkg process was interrupted.
+
+## Live Debian configuration checks
+
+Inventory now records dpkg configuration gaps independently of APT listing
+coverage. CLI and dashboard APT simulations repeat this check. The live
+read-only probe found no incomplete records, and the dictionaries-common
+simulation remained non-executable. 138 Python and 14 browser tests passed.

@@ -105,15 +105,16 @@ test('inventory starts with review items and resets pagination after filtering',
   await page.goto('/#token=fixture-session');
   await page.getByRole('row').filter({hasText:'Software inventory'}).getByRole('button').click();
   const panel = page.getByRole('region', {name:'Software evidence'});
+  await expect(panel.getByRole('table', {name:'Debian packages needing review'})).toContainText('unpacked');
   await expect(panel).toContainText('1–25 of 28');
   await panel.getByRole('button', {name:'Next'}).click();
   await expect(panel).toContainText('26–28 of 28');
   await panel.getByLabel('Update status').selectOption('updater_unverified');
-  await expect(panel.getByRole('table')).toContainText('local-only');
+  await expect(panel.getByRole('table', {name:'Packages',exact:true})).toContainText('local-only');
   await panel.getByLabel('Update status').selectOption('');
   await panel.getByLabel('Search packages').fill('PACKAGE-27');
-  await expect(panel.getByRole('table')).toContainText('unclassified');
-  await expect(panel.getByRole('table').getByRole('row')).toHaveCount(2);
+  await expect(panel.getByRole('table', {name:'Packages',exact:true})).toContainText('unclassified');
+  await expect(panel.getByRole('table', {name:'Packages',exact:true}).getByRole('row')).toHaveCount(2);
 });
 
 test('mobile health view distinguishes unknown counters from zero', async ({page}) => {

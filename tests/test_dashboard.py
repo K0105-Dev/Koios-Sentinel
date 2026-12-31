@@ -57,7 +57,7 @@ class DashboardTests(unittest.TestCase):
         with self.server.preview_lock:
             self.assertEqual(post()[0], 409)
         def plan(version):
-            lines = ['  Installed: 1\n  Candidate: ' + version, '',
+            lines = ['app\t1\tinstall ok installed', '  Installed: 1\n  Candidate: ' + version, '',
                      f'1 upgraded, 0 newly installed, 0 to remove and 0 not upgraded.\nInst app [1] ({version} stable [amd64])\nConf app ({version} stable [amd64])']
             return apt_preview('app', lambda argv: dict(ok=True, text=lines.pop(0)))
         with patch('koios_sentinel.updates.apt_preview') as probe:

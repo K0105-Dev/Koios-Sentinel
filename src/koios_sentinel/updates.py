@@ -1,6 +1,7 @@
 """Observation-only APT transaction planning and exact preview revalidation."""
 import re
 
+from .inventory import dpkg_issues
 from .policy import Action
 from .system_snapshot import command
 
@@ -11,6 +12,8 @@ VERSION = r'[0-9][a-zA-Z0-9.+:~_-]*'
 def apt_preview(package, runner=command):
     if not isinstance(package, str) or not re.fullmatch(PACKAGE, package):
         raise ValueError('Expected one installed Debian package name')
+    if dpkg_issues(runner):
+        raise ValueError('Debian package configuration is incomplete. Review the inventory before simulating updates.')
     policy = runner(['/usr/bin/apt-cache', 'policy', package])
     if not policy['ok']:
         raise ValueError('APT candidate metadata unavailable')
