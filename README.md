@@ -387,8 +387,11 @@ The decision records review only. No install, rollback or authentication runs.
 
 ### Interrupted recovery drill
 
-Run `koios-sentinel recovery-drill` to exercise a process interruption with an
-isolated database, temporary fixture and synthetic decisions. The command
+Run `koios-sentinel recovery-drill` to interrupt both a change and its restoration
+using an isolated database, temporary fixture and synthetic decisions. Each
+child exits after writing the file and before recording completion. A separate
+restoration decision identifies the original request. After restart, Koios
+checks the target and backup before recording both outcomes together. The command
 returns the audit sequence and verification results before removing its
 temporary workspace. It never accepts a host file target or alters live
 approval and stop state. This tests file replacement recovery only.

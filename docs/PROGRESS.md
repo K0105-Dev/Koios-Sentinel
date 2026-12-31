@@ -351,3 +351,12 @@ the matching report with a mocked browser. Running
 `xvfb-run -a .venv/bin/python tests/windows_popup_acceptance.py` exercised
 the three packaged buttons and closing the window on Linux. Windows desktop
 testing remains outstanding.
+
+## Interrupted restoration
+
+The isolated recovery drill now kills a second worker after it restores
+the temporary file and before it records completion. Restoration consent
+is bound to the original request. Both journal entries change together on
+claim and reconciliation. A missing write, unrelated edit or corrupt backup
+leaves the pair awaiting review without replaying the write. The CLI drill
+and 130 Python tests passed. This exercise does not verify package rollback.
