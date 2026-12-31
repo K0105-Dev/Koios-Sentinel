@@ -29,6 +29,8 @@ def enqueue_report(db, report):
 def notification_text(report, kind, device_alias='This device'):
     headings = {'integrity_change': 'File integrity needs review', 'urgent_finding': 'Urgent finding', 'rootcheck': 'Rootcheck evidence needs review',
                 'scan_failed': 'Scan failed after retry', 'monthly_review': 'Monthly review ready'}
+    if report.get('event_type') == 'vault_recovery':
+        headings['urgent_finding'] = 'File move needs review'
     if report.get('event_type') == 'watchdog':
         headings['urgent_finding'] = 'Scheduled worker needs attention'
     findings, gaps = len(report['findings']), len(report['skipped'])

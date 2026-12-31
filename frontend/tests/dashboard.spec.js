@@ -248,3 +248,18 @@ test('review filters keep total outstanding and open the selected report', async
   await page.getByRole('button',{name:'View report',exact:true}).click();
   await expect(page.getByRole('region',{name:'Report details'})).toContainText('/fixture/downloads');
 });
+
+test('interrupted file move shows the paths and verified mode in local details', async ({page}) => {
+  await page.route('**/api/reports/recovery-test', route => route.fulfill({json:{
+    id:'recovery-test',event_type:'vault_recovery',severity:'urgent',status:'incomplete',
+    scope:['quarantine'],findings:[],errors:[],skipped:[],source:'/fixture/private-file',
+    destination:'/fixture/quarantine/digest',move:{phase:'review_required',source_mode:'0400'}
+  }}));
+  await page.goto('/#token=fixture-session&report=recovery-test');
+  const evidence = page.getByRole('region',{name:'File move evidence'});
+  await expect(evidence).toContainText('review required');
+  await expect(evidence).toContainText('/fixture/private-file');
+  await expect(evidence).toContainText('/fixture/quarantine/digest');
+  await expect(evidence).toContainText('0400');
+  await expect(evidence.getByRole('button')).toHaveCount(0);
+});

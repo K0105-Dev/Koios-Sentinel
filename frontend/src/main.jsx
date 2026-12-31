@@ -16,7 +16,7 @@ async function api(path, options={}) {
   if (!response.ok) throw new Error(data.error || 'Could not load local state');
   return data;
 }
-const eventNames = {defender: 'Microsoft Defender', incident: 'Application incident', health: 'Device health', inventory: 'Software inventory', watchdog: 'Worker watchdog', scan: 'Antivirus', integrity: 'File integrity', wazuh: 'Wazuh alerts', system_snapshot: 'System snapshot', monthly_review: 'Monthly review'};
+const eventNames = {vault_recovery:'File move recovery', defender: 'Microsoft Defender', incident: 'Application incident', health: 'Device health', inventory: 'Software inventory', watchdog: 'Worker watchdog', scan: 'Antivirus', integrity: 'File integrity', wazuh: 'Wazuh alerts', system_snapshot: 'System snapshot', monthly_review: 'Monthly review'};
 const date = value => new Date(value).toLocaleString();
 function Badge({value}) { return <span className={'badge ' + value}>{value}</span>; }
 function Empty({children}) { return <div className="empty">{children}</div>; }
@@ -186,6 +186,13 @@ function App() {
       }}/>}
       {tab === 'audit' && data && <section className="panel"><div className="panel-heading"><h2>Activity log</h2><span>Local proposals and decisions</span></div>{!data.audit.length ? <Empty>No actions or control changes recorded.</Empty> : data.audit.map(a => <div className="audit-row" key={a.sequence}><time>{date(a.time)}</time><strong>{a.event.replaceAll('_',' ')}</strong><details><summary>Evidence</summary><pre>{JSON.stringify(a.details, null, 2)}</pre></details></div>)}</section>}
       {selected && <section className="panel detail" aria-label="Report details"><div className="panel-heading"><h2>Report details</h2><button onClick={() => setSelected(null)}>Close</button></div><Badge value={selected.status}/><p>{eventNames[selected.event_type] || selected.event_type}</p><p>Selected scope: {selected.scope.join(', ')}</p>{selected.limitations?.map((text,i) => <p key={i} className="notice">{text}</p>)}{selected.event_type === 'inventory' && <Inventory key={selected.id} report={selected} api={api} stopped={data?.status.emergency_stop}/>}
+      {selected.event_type === 'vault_recovery' && <section aria-label="File move evidence">
+        <h3>File move recovery</h3>
+        <p>Outcome · {selected.move.phase.replaceAll('_',' ')}</p>
+        <p>Source · <code>{selected.source}</code></p>
+        <p>Destination · <code>{selected.destination}</code></p>
+        {selected.move.source_mode && <p>Verified source permissions · <code>{selected.move.source_mode}</code></p>}
+      </section>}
       {selected.event_type === 'health' && <Health key={selected.id} readings={selected.readings}/>}
             {selected.event_type === 'incident' && <IncidentEvidence key={selected.id} report={selected} disabled={data?.status.emergency_stop} onReport={async id => {await refresh(); await inspect(id);}}/>}
       {selected.related && <section aria-label="Incident timeline"><h3>Incident history</h3>

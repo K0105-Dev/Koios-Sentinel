@@ -503,3 +503,12 @@ Two child processes exited immediately before and immediately after rename.
 The disposable file was owner-read-only in each case. Reconciliation recorded
 the original path for review or verified quarantine without replay. 170 Python
 tests and Linux bundle lifecycle checks passed.
+
+## Automatic vault reconciliation
+
+The independent Linux watchdog now inspects interrupted file moves. The
+claim and filesystem transactions share a process lock. Tests confirmed an
+active claim was skipped, an uncertain result alerted once across two passes
+and an interrupted restoration was verified without replay. File paths were
+absent from the notification and redacted summary. 172 Python and 19 browser
+tests passed. The live vault remains disabled.

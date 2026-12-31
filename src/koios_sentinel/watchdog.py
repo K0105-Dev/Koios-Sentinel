@@ -78,6 +78,9 @@ def check(store, probe=sample, clock=time.monotonic):
                 alerted = 1
             db.execute('INSERT OR REPLACE INTO watchdog VALUES (?,?,?,?,?,?)',
                        (unit, invocation, cpu, changed, now, alerted))
+    from .vault import recover_pending
+    for move in recover_pending(store, limit=4):
+        results['File move ' + move['id']] = move['phase']
     for watcher in watcher_status(store, notify=True):
         results['File integrity ' + watcher['baseline_id']] = watcher['state']
     store.set_setting('watchdog_status', results)

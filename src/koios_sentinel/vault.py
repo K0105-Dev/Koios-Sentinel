@@ -1,5 +1,7 @@
 """Linux owner-directed file moves. No automatic deletion or replay."""
+from contextlib import contextmanager
 import ctypes
+import fcntl
 from dataclasses import replace
 from datetime import date, timedelta
 import hashlib
@@ -8,7 +10,9 @@ import os
 from pathlib import Path
 import stat
 
+from .events import finish_report, new_report
 from .pilot import pilot
+from .store import Store
 from .policy import Action, Policy
 from .quarantine import LIMIT, identity, open_target, quarantine_preview
 from .scanner import utcnow
@@ -173,6 +177,21 @@ def move(action):
         os.close(src)
 
 
+@contextmanager
+def move_lock(store):
+    # Cover the gap between durable claim and filesystem transaction.
+    fd = os.open(store.directory / 'vault.lock', os.O_CREAT | os.O_RDWR | os.O_NOFOLLOW, 0o600)
+    try:
+        try:
+            fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError:
+            yield False
+        else:
+            yield True
+    finally:
+        os.close(fd)
+
+
 def apply(store, identifier, fingerprint):
     policy = Policy(store)
     request = policy.get(identifier)
@@ -182,6 +201,13 @@ def apply(store, identifier, fingerprint):
     action = revalidate(store, Action(**request['action']))
     if action.fingerprint() != fingerprint:
         raise ValueError('File move changed')
+    with move_lock(store) as acquired:
+        if not acquired:
+            raise ValueError('Another vault operation is in progress')
+        return _apply_locked(store, identifier, fingerprint, request, action)
+
+
+def _apply_locked(store, identifier, fingerprint, request, action):
     journal(store)
     with store.connect() as db:
         db.execute('BEGIN IMMEDIATE')
@@ -203,7 +229,7 @@ def apply(store, identifier, fingerprint):
         return reconcile(db, identifier, action)
 
 
-def reconcile(db, identifier, action):
+def reconcile(db, identifier, action, interrupted=False):
     params = action.parameters
     dest = Path(params['destination'])
     phase = 'review_required'
@@ -232,14 +258,43 @@ def reconcile(db, identifier, action):
                 result['source_mode'] = format(current['mode'], '04o')
         except (OSError, ValueError):
             pass
+    if interrupted or phase == 'review_required':
+        report = new_report('vault_recovery', [action.operation], 'checks')
+        report.update(move=result, interrupted=interrupted, source=action.target,
+                      destination=params['destination'])
+        report['coverage'].update(discovered=1, checked=int(phase != 'review_required'))
+        if phase == 'review_required':
+            report['severity'] = 'urgent'
+            report['skipped'].append(dict(path=action.target, reason='Move outcome unverified'))
+            report['findings'].append(dict(kind=phase, summary=
+                'Inspect the original and quarantine paths before taking further action. No move was retried.'))
+        else:
+            report['limitations'] = ['Verified the destination after interruption. No move was retried.']
+        Store.insert_report(db, finish_report(report))
     Policy._audit(db, 'file_move_' + phase, identifier, result)
     return result
 
 
+def recover_pending(store, limit=None):
+    """Inspect committed claims only after the moving process releases its lock."""
+    with store.connect() as db:
+        if not db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='file_moves'").fetchone():
+            return []
+        if not db.execute("SELECT 1 FROM file_moves WHERE phase='applying'").fetchone():
+            return []
+    results = []
+    with move_lock(store) as acquired:
+        if not acquired:
+            return []
+        with store.connect() as db:
+            db.execute('BEGIN IMMEDIATE')
+            rows = db.execute("""SELECT id, action FROM file_moves WHERE phase='applying'
+                                 ORDER BY rowid LIMIT ?""", (limit if limit is not None else -1,)).fetchall()
+            for identifier, raw in rows:
+                results.append(reconcile(db, identifier, Action(**json.loads(raw)), interrupted=True))
+    return results
+
+
 def inspect_moves(store):
-    for row in journal(store):
-        if row['phase'] == 'applying':
-            with store.connect() as db:
-                db.execute('BEGIN IMMEDIATE')
-                reconcile(db, row['id'], Action(**row['action']))
+    recover_pending(store)
     return journal(store)

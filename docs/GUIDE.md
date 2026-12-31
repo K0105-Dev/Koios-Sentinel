@@ -648,3 +648,10 @@ A move cannot revoke existing open handles or protect against malicious
 processes running as the same user. Vault files and their recovery journal
 persist beyond normal report pruning. No automatic deletion occurs.
 `koios-sentinel vault disable` cancels outstanding vault decisions.
+
+With the Linux watchdog timer enabled, each pass checks up to four unfinished
+vault entries. An active move holds a lock so the watchdog leaves it alone.
+After interruption, verified outcomes appear in report history. Uncertain
+outcomes also raise an alert. Open the local report to inspect the source,
+destination and any verified source permissions. Recovery checks can run
+during emergency stop and never retry a move.

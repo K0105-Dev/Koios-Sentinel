@@ -157,3 +157,46 @@ class VaultTests(unittest.TestCase):
                 self.assertEqual(self.policy.history()[0]['details']['source_mode'], '0400')
             with self.assertRaises(ValueError):
                 vault.apply(self.store, *args)
+
+    def test_watchdog_waits_for_active_claim_and_alerts_once_after_crash(self):
+        from koios_sentinel.alerts import Alerts, notification_text
+        from koios_sentinel.store import redacted
+        from koios_sentinel.watchdog import check
+        args = self.approve()
+        with patch('koios_sentinel.vault.move', side_effect=OSError('interruption')):
+            with self.assertRaises(OSError):
+                vault.apply(self.store, *args)
+        with vault.move_lock(self.store) as acquired:
+            self.assertTrue(acquired)
+            self.assertEqual(vault.recover_pending(self.store), [])
+            self.assertEqual(vault.journal(self.store)[0]['phase'], 'applying')
+        self.policy.control('emergency_stop', True)
+        with patch('koios_sentinel.vault.move') as move:
+            for _ in range(2):
+                check(self.store, probe=lambda _: {'state': 'idle'})
+            move.assert_not_called()
+        alert, = Alerts(self.store).items()
+        report = self.store.get(alert['report_id'])
+        self.assertEqual(report['event_type'], 'vault_recovery')
+        self.assertEqual(report['move']['phase'], 'review_required')
+        self.assertEqual(report['move']['source_mode'], '0700')
+        self.assertEqual(report['source'], str(self.path))
+        self.assertNotIn(str(self.path), str(redacted(report)))
+        self.assertNotIn(args[0], str(redacted(report)))
+        self.assertNotIn(str(self.path), notification_text(report, alert['kind'])[1])
+        self.assertTrue(self.path.is_file())
+
+    def test_interrupted_restore_is_verified_without_duplicate_alert(self):
+        from koios_sentinel.alerts import Alerts
+        first = self.approve()
+        vault.apply(self.store, *first)
+        restore = self.approve(first[0])
+        with patch('koios_sentinel.vault.reconcile', side_effect=RuntimeError):
+            with self.assertRaises(RuntimeError):
+                vault.apply(self.store, *restore)
+        result, = vault.recover_pending(self.store)
+        self.assertEqual(result['phase'], 'restored')
+        self.assertEqual(vault.recover_pending(self.store), [])
+        self.assertEqual(Alerts(self.store).items(), [])
+        self.assertEqual(self.path.stat().st_mode & 0o777, 0o600)
+        self.assertEqual(self.store.reports()[0]['move']['phase'], 'restored')
