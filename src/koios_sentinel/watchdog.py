@@ -78,5 +78,53 @@ def check(store, probe=sample, clock=time.monotonic):
                 alerted = 1
             db.execute('INSERT OR REPLACE INTO watchdog VALUES (?,?,?,?,?,?)',
                        (unit, invocation, cpu, changed, now, alerted))
+    for watcher in watcher_status(store, notify=True):
+        results['File integrity ' + watcher['baseline_id']] = watcher['state']
     store.set_setting('watchdog_status', results)
+    return results
+
+
+def watcher_progress(store, identifier, interval, state):
+    """Record progress independently of whether the file comparison changed."""
+    with store.connect() as db:
+        db.execute('''CREATE TABLE IF NOT EXISTS integrity_progress (
+            baseline TEXT PRIMARY KEY, interval_seconds INTEGER NOT NULL, state TEXT NOT NULL,
+            updated REAL NOT NULL, alerted INTEGER NOT NULL)''')
+        db.execute('INSERT OR REPLACE INTO integrity_progress VALUES (?,?,?,?,0)',
+                   (identifier, interval, state, time.time()))
+
+
+def watcher_status(store, notify=False, now=None):
+    from datetime import datetime, timezone
+    results = []
+    with store.connect() as db:
+        if notify:
+            db.execute('BEGIN IMMEDIATE')
+        if not db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='integrity_progress'").fetchone():
+            return results
+        paused = db.execute("SELECT 1 FROM settings WHERE key='emergency_stop' AND value!='false'").fetchone()
+        now = time.time() if now is None else now
+        for identifier, interval, state, updated, alerted in db.execute(
+                'SELECT * FROM integrity_progress ORDER BY baseline').fetchall():
+            if state not in ('stopped', 'failed'):
+                if paused:
+                    state = 'paused'
+                elif now < updated:
+                    state = 'unavailable'
+                elif now - updated > interval + STALL_SECONDS:
+                    state = 'suspected_stall'
+                elif state == 'paused':
+                    state = 'resuming'
+            if notify and state in ('failed', 'suspected_stall') and not alerted:
+                report = new_report('watchdog', ['File integrity watcher'], 'checks')
+                report['baseline_id'] = identifier
+                report['coverage'].update(discovered=1, checked=1)
+                report['severity'] = 'urgent'
+                reason = ('Watcher exited with an error.' if state == 'failed' else
+                          'No recent integrity check. The watcher may be stopped or a comparison may be taking longer than expected.')
+                report['findings'].append(dict(kind=state, summary=reason))
+                store.insert_report(db, finish_report(report))
+                db.execute('UPDATE integrity_progress SET alerted=1 WHERE baseline=?', (identifier,))
+            results.append(dict(baseline_id=identifier, state=state, interval_seconds=interval,
+                                updated=datetime.fromtimestamp(updated, timezone.utc).isoformat()))
     return results

@@ -81,6 +81,8 @@ with tempfile.TemporaryDirectory(prefix='koios-ui-test-') as temp:
     incidents = Incidents(store, lambda: dict(network='link_up', memory_pressure=False))
     incidents.record('Fixture printer', 'discovery', 'Shared device')
     incidents.record('Fixture sharing', 'timeout', 'Shared device')
+    from koios_sentinel.watchdog import watcher_progress
+    watcher_progress(store, baseline['id'], 60, 'polling')
     weekly = Jobs(store, power=lambda: 'battery')
     weekly.configure([source])
     weekly.run()

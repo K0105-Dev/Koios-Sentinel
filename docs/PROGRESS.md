@@ -443,3 +443,12 @@ checks of identical evidence queued one alert. A failed alert insertion
 rolled back the observation so a later check could retry. 153 Python and
 17 browser tests passed. Persistent monitoring still requires owner selection
 and acceptance of a baseline.
+
+## Integrity watcher progress
+
+Added persistent progress per watcher, local dashboard status and independent
+watchdog alerts for errors and overdue checks. The installed CLI advanced
+progress while an isolated fixture stayed unchanged, kept one report and
+recorded a clean SIGTERM exit. Tests simulated overdue intervals, deduplication
+and emergency stop. 154 Python and 17 browser tests passed. No persistent
+watcher was started.

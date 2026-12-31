@@ -195,6 +195,14 @@ to resume notifications. Choose scopes outside the Koios state directory
 that do not contain it, to prevent the watcher from reacting to its own writes.
 Wazuh agent integration is separate.
 
+The Linux dashboard shows the most recent progress for each watcher that
+has started. Quiet comparisons update progress without creating duplicate
+reports. With the watchdog timer running, a failed watcher or progress overdue
+by more than five minutes beyond its interval triggers one alert until progress
+resumes. Large comparisons can also cause a delay. Emergency stop pauses the
+overdue check. A clean exit is shown as stopped. The watchdog does not restart
+watchers or detect a service that failed before registering.
+
 After the normal service installation, install the optional per-baseline watcher:
 
 ```sh

@@ -17,6 +17,7 @@ from .file_events import FileEvents
 from .events import new_report, finish_report
 from .policy import Policy
 from .scanner import utcnow
+from .watchdog import watcher_progress
 
 DEFAULT_MAX_BYTES = 16 * 1024 * 1024
 
@@ -230,14 +231,25 @@ class Integrity:
                 fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
             except BlockingIOError as exc:
                 raise ValueError('A watcher already owns this baseline') from exc
-            trigger = 'initial'
-            while True:
-                if self.store.setting('emergency_stop', False):
-                    time.sleep(interval)
-                    trigger = 'resume'
-                    continue
-                with FileEvents() as events:
-                    result = self.check(identifier, changes_only=True, events=events, trigger=trigger)
-                    if result is not None:
-                        yield result
-                    trigger = events.wait(interval)
+            watcher_progress(self.store, identifier, interval, 'starting')
+            try:
+                trigger = 'initial'
+                while True:
+                    if self.store.setting('emergency_stop', False):
+                        watcher_progress(self.store, identifier, interval, 'paused')
+                        time.sleep(interval)
+                        trigger = 'resume'
+                        continue
+                    with FileEvents() as events:
+                        result = self.check(identifier, changes_only=True, events=events, trigger=trigger)
+                        state = 'polling' if events.unavailable or not events.watched else 'monitoring'
+                        watcher_progress(self.store, identifier, interval, state)
+                        if result is not None:
+                            yield result
+                        trigger = events.wait(interval)
+            except (KeyboardInterrupt, GeneratorExit, SystemExit):
+                watcher_progress(self.store, identifier, interval, 'stopped')
+                raise
+            except Exception:
+                watcher_progress(self.store, identifier, interval, 'failed')
+                raise

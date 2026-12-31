@@ -107,7 +107,9 @@ class Handler(BaseHTTPRequestHandler):
             elif path == '/api/jobs':
                 if self.server.jobs:
                     from .pilot import pilot
-                    self.send_body(200, {**self.server.jobs.status(), 'pilot': pilot(store)})
+                    from .watchdog import watcher_status
+                    self.send_body(200, {**self.server.jobs.status(), 'pilot': pilot(store),
+                                         'integrity_watchers': watcher_status(store)})
                 else:
                     self.send_body(200, {'jobs': [], 'runs': []})
             elif path == '/api/alerts':

@@ -284,11 +284,14 @@ def main(argv=None):
             elif args.integrity_command == 'list':
                 print(json.dumps(integrity.list(), indent=2))
             elif args.integrity_command == 'watch':
+                previous_handler = signal.signal(signal.SIGTERM, signal.default_int_handler)
                 try:
                     for result in integrity.watch(args.id, args.interval):
                         print(json.dumps(result), flush=True)
                 except KeyboardInterrupt:
                     pass
+                finally:
+                    signal.signal(signal.SIGTERM, previous_handler)
             elif args.integrity_command == 'check':
                 result = integrity.check(args.id)
                 print(json.dumps(result, indent=2))

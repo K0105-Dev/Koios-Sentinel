@@ -132,6 +132,15 @@ function App() {
         <div><span>AWAITING REVIEW</span><strong>{pending}</strong><small>{data?.status.cloud_review_enabled ? 'Pending or waiting to retry' : 'Stored locally until configured'}</small></div>
       </section>
       {tab === 'scans' && data?.status.diagnostics_available && <Discovery disabled={data.status.emergency_stop} onReport={async id => {await refresh(); await inspect(id);}}/>}
+      {tab === 'scans' && data?.jobs.integrity_watchers?.length > 0 &&
+        <section className="panel" aria-label="Integrity watchers"><div className="panel-heading"><h2>Integrity watchers</h2></div>
+          {data.jobs.integrity_watchers.map(w => <div className="queue-row" key={w.baseline_id}>
+            <div><strong>Baseline {w.baseline_id.slice(0,8)}</strong>
+            <p>Last update {date(w.updated)} · Check interval {w.interval_seconds}s</p>
+            {w.state === 'suspected_stall' && <small>Progress is overdue. Check the watcher service.</small>}
+            {w.state === 'polling' && <small>Some file notifications are unavailable. Periodic checks continue.</small>}</div>
+            <Badge value={w.state}/></div>)}
+        </section>}
       {data?.jobs.jobs.length > 0 && <section className="panel" aria-label="Scheduled scans"><div className="panel-heading"><h2>Scheduled scans</h2><span>Local observation</span></div>
         {data.jobs.jobs.map(job => <div className="queue-row" key={job.name}><div><strong>Weekly filesystem scan</strong><p>{job.enabled ? 'Due: ' + date(job.next_due) : 'Schedule disabled'}{job.reason && ' · ' + job.reason.replaceAll('_', ' ')}</p><small>Runs on verified external power with load and memory checks. Deferred work remains due.</small></div><Badge value={job.enabled ? job.state : 'disabled'}/></div>)}
       </section>}

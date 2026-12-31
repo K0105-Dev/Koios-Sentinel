@@ -41,6 +41,9 @@ test('mobile layout and missing authentication', async ({page}) => {
 
 test('file-integrity reports show coverage and local change evidence', async ({page}) => {
   await page.goto('/#token=fixture-session');
+  const watchers = page.getByRole('region', {name:'Integrity watchers'});
+  await expect(watchers).toContainText('Periodic checks continue.');
+  await expect(watchers).not.toContainText('private-integrity.txt');
   const alerts = page.getByRole('region', {name:'Active alerts'});
   await expect(alerts).toContainText('File integrity needs review');
   await expect(alerts).not.toContainText('private-integrity.txt');

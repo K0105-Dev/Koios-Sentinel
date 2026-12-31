@@ -56,3 +56,24 @@ class WatchdogTests(unittest.TestCase):
         with patch('koios_sentinel.watchdog.subprocess.run', return_value=CompletedProcess([], 0, data)):
             with self.assertRaises(ValueError):
                 sample('koios-sentinel.service')
+
+    def test_integrity_stall_deduplicates_and_rearms_after_progress(self):
+        from koios_sentinel.watchdog import watcher_progress, watcher_status
+        with patch('koios_sentinel.watchdog.time.time', return_value=100):
+            watcher_progress(self.store, 'private-baseline', 60, 'monitoring')
+        def sample_at(now):
+            return watcher_status(self.store, notify=True, now=now)[0]['state']
+        self.assertEqual(sample_at(500), 'paused')
+        self.store.set_setting('emergency_stop', False)
+        self.assertEqual(sample_at(99), 'unavailable')
+        self.assertEqual(sample_at(460), 'monitoring')
+        self.assertEqual(sample_at(461), 'suspected_stall')
+        self.assertEqual(sample_at(600), 'suspected_stall')
+        self.assertEqual(len(self.store.reports()), 1)
+        self.assertNotIn('private-baseline', str(redacted(self.store.reports()[0])))
+        watcher_progress(self.store, 'private-baseline', 60, 'failed')
+        self.assertEqual(sample_at(601), 'failed')
+        self.assertEqual(len(self.store.reports()), 2)
+        watcher_progress(self.store, 'private-baseline', 60, 'stopped')
+        self.assertEqual(sample_at(900), 'stopped')
+        self.assertEqual(len(self.store.reports()), 2)
