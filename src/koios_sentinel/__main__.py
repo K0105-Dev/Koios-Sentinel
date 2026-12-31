@@ -57,6 +57,7 @@ def main(argv=None):
     commands.add_parser('health', help='sample device sensors and application resources')
     commands.add_parser('inventory', help='record installed packages and cached update offers')
     commands.add_parser('watchdog', help='check scheduled workers for failures and inactivity')
+    commands.add_parser('package-drill', help='test isolated dpkg upgrade and rollback using Bubblewrap')
     commands.add_parser('recovery-drill', help='interrupt and restore a disposable fixture in isolated state')
     commands.add_parser('pilot', help='show seven local days of daily scan evidence')
     commands.add_parser('status', help='show observation and stop state')
@@ -154,6 +155,10 @@ def main(argv=None):
         parser.error('port must be between 1 and 65535')
     os.umask(0o077)
     try:
+        if args.command == 'package-drill':
+            from .package_drill import drill
+            print(json.dumps(drill(), indent=2))
+            return 0
         if args.command == 'recovery-drill':
             from .recovery import drill
             print(json.dumps(drill(), indent=2))

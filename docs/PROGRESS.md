@@ -360,3 +360,14 @@ is bound to the original request. Both journal entries change together on
 claim and reconciliation. A missing write, unrelated edit or corrupt backup
 leaves the pair awaiting review without replaying the write. The CLI drill
 and 130 Python tests passed. This exercise does not verify package rollback.
+
+## Disposable package rollback
+
+The package-drill command exercised real dpkg in Bubblewrap with a private
+root and two generated package versions. Upgrade and downgrade both passed
+post-interruption verification. An initial standalone temporary-root probe
+encountered host needrestart hooks. Their writes were denied. The shipped
+drill excludes host configuration and fails closed without Bubblewrap.
+The host database had no koios-drill entry after testing. 133 Python tests
+and the rebuilt Linux offline bundle acceptance checks passed. Live updates
+remain disabled.

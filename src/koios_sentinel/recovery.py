@@ -37,8 +37,14 @@ class Journal:
                 request_id TEXT PRIMARY KEY REFERENCES action_requests(id) ON DELETE CASCADE,
                 phase TEXT NOT NULL, updated TEXT NOT NULL, evidence TEXT NOT NULL)''')
 
-    def claim_drill(self, identifier, rollback=False, original=None):
-        action = fixture_action(rollback, original)
+    def claim_drill(self, identifier, rollback=False, original=None, archives=None):
+        if archives is None:
+            action = fixture_action(rollback, original)
+        else:
+            from .package_drill import package_action
+            action = package_action(archives, original)
+            if rollback != bool(original):
+                raise ValueError('Invalid package drill direction')
         with self.store.connect() as db:
             db.execute('BEGIN IMMEDIATE')
             if db.execute("""SELECT 1 FROM settings WHERE key IN ('emergency_stop','maintenance_mode')

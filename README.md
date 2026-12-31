@@ -396,6 +396,20 @@ returns the audit sequence and verification results before removing its
 temporary workspace. It never accepts a host file target or alters live
 approval and stop state. This tests file replacement recovery only.
 
+### Disposable Debian package rollback
+
+Run `koios-sentinel package-drill` on a merged-/usr Debian system with
+Bubblewrap, unprivileged user namespaces and dpkg available. Koios builds
+two versions of a script-free test package. It simulates each change, upgrades
+the package, and restores the retained earlier archive. Each worker exits
+after dpkg returns and before recording completion. The next process checks
+the isolated database, payload and archive hashes.
+
+The sandbox has a read-only /usr, private network namespace and temporary
+package root. There is no fallback to host dpkg. Approvals are synthetic
+and the drill accepts no package or path arguments. This does not test
+interruptions inside dpkg, repository dependencies or maintainer scripts.
+
 ### Linux desktop supervisor
 
 With Go 1.24 or newer, run `go -C service test ./...` and
