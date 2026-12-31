@@ -5,7 +5,7 @@ import mimetypes
 from pathlib import Path
 import secrets
 from threading import Lock
-from urllib.parse import unquote, urlsplit
+from urllib.parse import parse_qsl, unquote, urlsplit
 
 from .alerts import Alerts
 from .policy import Policy
@@ -116,6 +116,21 @@ class Handler(BaseHTTPRequestHandler):
                 self.send_body(200, self.server.alerts.items())
             elif path == '/api/holds':
                 self.send_body(200, store.held_reports())
+            elif path == '/api/review-page':
+                try:
+                    pairs = parse_qsl(urlsplit(self.path).query, strict_parsing=True,
+                                      max_num_fields=2, keep_blank_values=True)
+                    params = dict(pairs)
+                    if len(params) != len(pairs) or set(params) - {'state', 'page'}:
+                        raise ValueError
+                    number = params.get('page', '1')
+                    if not number.isascii() or not number.isdecimal():
+                        raise ValueError
+                    page = self.server.reviews.page(params.get('state', 'all'), int(number))
+                except ValueError:
+                    self.send_body(400, {'error': 'Invalid review page'})
+                    return
+                self.send_body(200, page)
             elif path == '/api/reviews':
                 self.send_body(200, self.server.reviews.items())
             elif path == '/api/audit':

@@ -234,3 +234,17 @@ test('printing diagnosis explains the limits of local queue evidence', async ({p
   await expect(page.getByRole('region',{name:'Local diagnostic checks'})).toContainText('Local print queue');
   await expect(page.getByRole('region',{name:'Report details'})).toContainText('No job was submitted');
 });
+
+test('review filters keep total outstanding and open the selected report', async ({page}) => {
+  await page.goto('/#token=fixture-session');
+  await page.getByRole('button',{name:'Review queue'}).click();
+  const filter = page.getByLabel('Review status');
+  await filter.selectOption('failed');
+  await expect(page.getByText('No reports match this status.')).toBeVisible();
+  const count = await page.getByRole('button',{name:'Review queue'}).textContent();
+  await filter.selectOption('reviewed');
+  await expect(page.getByText('Coverage is incomplete.')).toBeVisible();
+  await expect(page.getByRole('button',{name:'Review queue'})).toHaveText(count);
+  await page.getByRole('button',{name:'View report',exact:true}).click();
+  await expect(page.getByRole('region',{name:'Report details'})).toContainText('/fixture/downloads');
+});

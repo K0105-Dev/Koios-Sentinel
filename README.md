@@ -147,6 +147,12 @@ koios-sentinel review disable
 
 Exported fields are report ID, timestamps, event type, status/severity, coverage counts, skipped/finding/error counts, and signature age/staleness. Raw filenames, signatures, scanner messages, files and credentials are excluded. The schema and instructions are included in manual exports. Enabling does not immediately upload anything; `review run` or the optional timer processes due reports. Disabling, maintenance mode or emergency stop blocks new claims; an already-started review may finish.
 
+The dashboard review queue shows 25 entries per page. Filter by status to
+find older failures or completed reviews. The outstanding count includes
+all retained pending, reviewing and failed entries. The CLI lists all retained
+reviews by default. Use `koios-sentinel review queue --state failed --page 1`
+for one page and counts. New reports or state changes can shift page boundaries.
+
 Reviews persist as pending, reviewing, failed or reviewed. Only one worker owns an active claim, and expired claims can be recovered after interruption. Stale workers cannot overwrite newer results. Failures back off; login and usage-limit failures wait at least an hour, including across worker restarts. A provider failure also holds the remaining queue, preventing repeated calls for every pending report during an outage. There is no guarantee that the provider will avoid duplicate billing if a process dies after receiving a response but before saving it.
 
 The dashboard displays risk, evidence, uncertainty and a suggested next step. Results must match the report ID and a strict schema. Supported suggestions are inspecting the local report, rescanning, reviewing a signature update, reviewing from a trusted environment, or taking no action. No suggestion executes or grants approval. The local finding severity remains visible independently of the AI opinion.

@@ -214,14 +214,37 @@ class ReviewQueue:
         return {'enabled': config.get('enabled', False) is True, 'provider': config.get('provider', 'codex'),
                 'retry_after': self.store.setting('review_backoff_until')}
 
-    def items(self, limit=100):
+    @staticmethod
+    def _rows(db, state, limit, offset):
+        db.row_factory = sqlite3.Row
+        rows = db.execute("""SELECT reviews.report_id, reviews.state, reviews.result,
+                    attempts, next_attempt_at, last_error, reviewed_at, provider, reports.started_at,
+                    json_extract(reports.body, '$.event_type') AS event_type
+                    FROM reviews JOIN reports ON reports.id = reviews.report_id
+                    WHERE (? = 'all' OR reviews.state = ?)
+                    ORDER BY reports.started_at DESC, reports.rowid DESC LIMIT ? OFFSET ?""",
+                    (state, state, limit, offset))
+        return [dict(row) | {'result': json.loads(row['result']) if row['result'] else None}
+                for row in rows]
+
+    def items(self, limit=100, state='all'):
         with self.store.connect() as db:
-            db.row_factory = sqlite3.Row
-            return [dict(row) | {'result': json.loads(row['result']) if row['result'] else None}
-                    for row in db.execute('''SELECT reviews.report_id, reviews.state, reviews.result,
-                        attempts, next_attempt_at, last_error, reviewed_at, provider
-                        FROM reviews JOIN reports ON reports.id = reviews.report_id
-                        ORDER BY reports.started_at DESC LIMIT ?''', (limit,))]
+            return self._rows(db, state, limit, 0)
+
+    def page(self, state='all', number=1):
+        counts = dict.fromkeys(('pending', 'reviewing', 'failed', 'reviewed'), 0)
+        if state not in (*counts, 'all') or type(number) is not int or not 1 <= number <= 10**8:
+            raise ValueError('Invalid review page')
+        size = 25
+        with self.store.connect() as db:
+            db.execute('BEGIN')
+            counts.update(db.execute('SELECT state, count(*) FROM reviews GROUP BY state'))
+            counts['all'] = sum(counts.values())
+            pages = max(1, (counts[state] + size - 1) // size)
+            number = min(number, pages)
+            items = self._rows(db, state, size, (number - 1) * size)
+        return dict(items=items, counts=counts, state=state, number=number, pages=pages,
+                    outstanding=counts['all'] - counts['reviewed'])
 
     def export(self, report_id):
         report = self.store.get(report_id)

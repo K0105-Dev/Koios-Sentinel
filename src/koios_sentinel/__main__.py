@@ -86,7 +86,9 @@ def main(argv=None):
     review_commands.add_parser('enable', help='allow redacted reports to be sent through Codex')
     review_commands.add_parser('disable', help='stop new cloud review requests')
     review_commands.add_parser('status', help='show review configuration')
-    review_commands.add_parser('queue', help='show queued/failed/reviewed reports')
+    queue_parser = review_commands.add_parser('queue', help='show all retained reviews or one page')
+    queue_parser.add_argument('--state', choices=('all', 'pending', 'reviewing', 'failed', 'reviewed'), default='all')
+    queue_parser.add_argument('--page', type=positive, help='show a numbered page with counts')
     run_review = review_commands.add_parser('run', help='process due reviews; must be enabled first')
     run_review.add_argument('--limit', type=positive, default=1)
     export_review = review_commands.add_parser('export', help='export redacted evidence and review instructions')
@@ -305,7 +307,8 @@ def main(argv=None):
             elif args.review_command == 'status':
                 print(json.dumps(queue.status(), indent=2))
             elif args.review_command == 'queue':
-                print(json.dumps(queue.items(), indent=2))
+                result = queue.page(args.state, args.page) if args.page else queue.items(-1, args.state)
+                print(json.dumps(result, indent=2))
             elif args.review_command == 'export':
                 print(json.dumps(queue.export(args.id), indent=2))
             elif args.review_command == 'import':

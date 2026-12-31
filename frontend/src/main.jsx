@@ -1,5 +1,5 @@
 import {Health, Inventory, Pilot} from './Evidence.jsx';
-import React, {useEffect, useState} from 'react';
+import React, {useEffect, useRef, useState} from 'react';
 import {createRoot} from 'react-dom/client';
 import './style.css';
 
@@ -96,13 +96,24 @@ function App() {
   useEffect(() => { if (selected) document.querySelector('.detail')?.scrollIntoView(); }, [selected]);
   const [tab, setTab] = useState('scans');
   const [loading, setLoading] = useState(false);
+  const reviewQuery = useRef({state:'all', number:1});
+  const sequence = useRef(0);
   async function refresh() {
+    const current = ++sequence.current;
+    const {state, number} = reviewQuery.current;
     setLoading(true);
     try {
-      const [status, reports, reviews, audit, holds, alerts, jobs] = await Promise.all(['status','reports','reviews','audit','holds','alerts','jobs'].map(path => api(path)));
+      const [status, reports, reviews, audit, holds, alerts, jobs] = await Promise.all(['status','reports',`review-page?state=${state}&page=${number}`,'audit','holds','alerts','jobs'].map(path => api(path)));
+      if (sequence.current !== current) return;
+      reviewQuery.current = {state:reviews.state, number:reviews.number};
       setData({status, reports, reviews, audit, holds, alerts, jobs}); setError('');
-    } catch (e) { setError(e.message); }
-    finally { setLoading(false); }
+    } catch (e) { if (sequence.current === current) setError(e.message); }
+    finally { if (sequence.current === current) setLoading(false); }
+  }
+  function reviewPage(state, number) {
+    setSelected(null);
+    reviewQuery.current = {state, number};
+    refresh();
   }
   useEffect(() => { refresh(); if (initialReportId) inspect(initialReportId); const timer = setInterval(refresh, 30000); return () => clearInterval(timer); }, []);
   async function inspect(id) {
@@ -114,7 +125,7 @@ function App() {
     catch (e) { setError(e.message); }
   }
   const urgent = data?.reports.filter(r => r.severity === 'urgent').length || 0;
-  const pending = data?.reviews.filter(r => r.state !== 'reviewed').length || 0;
+  const pending = data?.reviews.outstanding || 0;
   return <div className="layout">
     <aside><a className="brand" href="/">K<span>KOIOS<br/><small>SENTINEL</small></span></a>
       <div className="nav-label">YOUR DEVICE</div>
@@ -160,7 +171,15 @@ function App() {
         </tr>)}</tbody></table></div>}
       </section>}
       {tab === 'reviews' && data && <section className="panel"><div className="panel-heading"><h2>Review queue</h2><span>{data.status.cloud_review_enabled ? 'Codex subscription reviews enabled' : 'Cloud connection disabled'}</span></div><p className="panel-copy">Reports are queued locally. A pending review does not delay local findings or authorize any action.</p>
-        {!data.reviews.length ? <Empty>New scan reports will appear here.</Empty> : data.reviews.map(r => <div className="queue-row" key={r.report_id}><div><code>{r.report_id}</code>{r.result ? <ReviewResult result={r.result}/> : <p>{r.state === 'reviewing' ? 'Review in progress.' : r.last_error ? 'Review failed: ' + r.last_error.replaceAll('_', ' ') + '.' : data.status.cloud_review_enabled ? 'Waiting for the next review run.' : 'Waiting for owner-configured cloud review.'}</p>}{r.next_attempt_at && <p>Eligible to retry: {date(r.next_attempt_at)}</p>}{r.attempts > 0 && <small>{r.attempts} attempt{r.attempts === 1 ? '' : 's'}</small>}</div><Badge value={r.state}/><button onClick={() => inspect(r.report_id)}>View report</button></div>)}
+        <div className="record-controls">
+          <select aria-label="Review status" disabled={loading} value={data.reviews.state} onChange={e => reviewPage(e.target.value,1)}>
+            {['all','pending','reviewing','failed','reviewed'].map(state => <option key={state} value={state}>{state[0].toUpperCase()+state.slice(1)} ({data.reviews.counts[state]})</option>)}
+          </select>
+          <button disabled={loading || data.reviews.number <= 1} onClick={() => reviewPage(data.reviews.state,data.reviews.number-1)}>Previous</button>
+          <span>Page {data.reviews.number} of {data.reviews.pages}</span>
+          <button disabled={loading || data.reviews.number >= data.reviews.pages} onClick={() => reviewPage(data.reviews.state,data.reviews.number+1)}>Next</button>
+        </div>
+        {!data.reviews.items.length ? <Empty>No reports match this status.</Empty> : data.reviews.items.map(r => <div className="queue-row" key={r.report_id}><div><strong>{eventNames[r.event_type] || r.event_type}</strong><small>{date(r.started_at)}</small><code>{r.report_id}</code>{r.result ? <ReviewResult result={r.result}/> : <p>{r.state === 'reviewing' ? 'Review in progress.' : r.last_error ? 'Review failed: ' + r.last_error.replaceAll('_', ' ') + '.' : data.status.cloud_review_enabled ? 'Waiting for the next review run.' : 'Waiting for owner-configured cloud review.'}</p>}{r.next_attempt_at && <p>Eligible to retry: {date(r.next_attempt_at)}</p>}{r.attempts > 0 && <small>{r.attempts} attempt{r.attempts === 1 ? '' : 's'}</small>}</div><Badge value={r.state}/><button onClick={() => inspect(r.report_id)}>View report</button></div>)}
       </section>}
       {tab === 'pilot' && data?.jobs.pilot && <Pilot pilot={data.jobs.pilot} inspect={async id => {
         if (await inspect(id)) requestAnimationFrame(() => document.querySelector('.detail')?.scrollIntoView());

@@ -40,6 +40,14 @@ class DashboardTests(unittest.TestCase):
         with response:
             return response.status, response.read(), response.headers
 
+    def test_review_page_validation(self):
+        self.assertEqual(self.request('/api/review-page', auth=False)[0], 401)
+        for query in ('page=0', 'page=-1', 'page=5&page=6', 'state=invalid', 'limit=999', 'page='):
+            self.assertEqual(self.request('/api/review-page?' + query)[0], 400)
+        status, body, _ = self.request('/api/review-page?state=pending&page=1')
+        self.assertEqual(status, 200)
+        self.assertEqual(json.loads(body)['outstanding'], 0)
+
     def test_offer_preview(self):
         from unittest.mock import patch
         from koios_sentinel.inventory import collect

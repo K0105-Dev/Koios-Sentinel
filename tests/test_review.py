@@ -54,6 +54,25 @@ class ReviewTests(unittest.TestCase):
         self.store.save(self.report)
         self.queue = ReviewQueue(self.store)
 
+    def test_pages_cover_tied_timestamps_and_filter_without_losing_totals(self):
+        with self.store.connect() as db:
+            for i in range(104):
+                self.store.insert_report(db, dict(self.report, id=f'fixture-{i}'))
+        self.queue.import_response(self.report['id'], json.dumps(response(self.report['id'])))
+        pages = [self.queue.page(number=i) for i in range(1, 6)]
+        ids = [r['report_id'] for page in pages for r in page['items']]
+        self.assertEqual(len(set(ids)), 105)
+        self.assertEqual(ids[-1], self.report['id'])
+        self.assertEqual(pages[0]['outstanding'], 104)
+        self.assertEqual(pages[0]['pages'], 5)
+        self.assertNotIn('secret.txt', json.dumps(pages))
+        reviewed = self.queue.page('reviewed', 50)
+        self.assertEqual(reviewed['number'], 1)
+        self.assertEqual(reviewed['counts']['pending'], 104)
+        self.assertEqual(reviewed['items'][0]['report_id'], self.report['id'])
+        self.assertEqual(self.queue.page('failed')['items'], [])
+        self.assertEqual(len(self.queue.items(-1, 'pending')), 104)
+
     def test_disabled_by_default_and_redacted_export(self):
         provider = FakeReviewer()
         self.assertEqual(self.queue.run(provider), [])

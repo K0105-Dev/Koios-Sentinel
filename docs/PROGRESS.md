@@ -464,3 +464,11 @@ queue clock, the online retry returned a validated synthetic monthly review
 with unknown risk, local inspection suggested and one alert. The installed
 adapter passed the isolation check. 155 Python tests passed. Live report
 review remains disabled. Token renewal inside the sandbox is unverified.
+
+## Complete review queue visibility
+
+Replaced the dashboard's latest-100 review count with totals across retained
+reports. Status filters and numbered pages include report type, time and
+local evidence links. Verified 105 reports with identical timestamps,
+authentication and malformed query rejection. 157 Python and 18 browser tests
+passed. The rebuilt Windows archive passed the Linux fixture acceptance test.
