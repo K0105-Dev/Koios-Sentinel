@@ -541,7 +541,9 @@ outstanding. Use a disposable Windows test account for acceptance.
 From the extracted directory in a non-elevated Windows PowerShell session,
 run `./install.ps1 install`. The installer registers a limited interactive
 daily task for 09:00 with missed-start catch-up. Repeating installation stages
-a replacement. `./install.ps1 rollback` restores the previous binary and
+a replacement and records a checksum of the binary being replaced.
+`./install.ps1 rollback` verifies that backup before restoring it. A missing
+or mismatched checksum blocks rollback, including older unchecked backups.
 `./install.ps1 remove` removes the task and managed binaries while retaining
 reports. Checksums detect corruption. Verify the source of the archive separately.
 

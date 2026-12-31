@@ -12,6 +12,7 @@ $root = Join-Path $env:LOCALAPPDATA 'Koios Sentinel'
 $bin = Join-Path $root 'bin'
 $exe = Join-Path $bin 'koios-service.exe'
 $previous = Join-Path $bin 'previous.exe'
+$previousHash = Join-Path $bin 'previous.exe.sha256'
 $marker = Join-Path $bin '.managed'
 $task = Get-ScheduledTask -TaskPath '\' | Where-Object TaskName -eq $name
 if ($task) {
@@ -26,14 +27,25 @@ if ((Test-Path -LiteralPath $bin) -and !(Test-Path -LiteralPath $marker -PathTyp
 }
 if ($Operation -eq 'remove') {
     if ($task) { Unregister-ScheduledTask -TaskName $name -TaskPath '\' -Confirm:$false }
-    foreach ($file in @($exe,$previous,$marker)) {
-        if (Test-Path -LiteralPath $file -PathType Leaf) { Remove-Item -LiteralPath $file }
+    foreach ($file in @($exe,$previous,$previousHash,$marker)) {
+        if (Test-Path -LiteralPath $file -PathType Leaf) { Remove-Item -LiteralPath $file -Force:($file -eq $marker) }
+    }
+    if ((Test-Path -LiteralPath $bin) -and !(Get-ChildItem -LiteralPath $bin -Force)) {
+        [IO.Directory]::Delete($bin)
     }
     return
 }
 if ($Operation -eq 'rollback') {
     if (!$task -or !(Test-Path -LiteralPath $previous -PathType Leaf)) { throw 'No previous release' }
-    [IO.File]::Replace($previous,$exe,$null)
+    if (!(Test-Path -LiteralPath $previousHash -PathType Leaf)) { throw 'Previous release checksum unavailable' }
+    $expected = (Get-Content -LiteralPath $previousHash -Raw).Trim()
+    if ((Get-FileHash -LiteralPath $previous -Algorithm SHA256).Hash -ne $expected) {
+        throw 'Previous release checksum mismatch'
+    }
+    $discard = Join-Path $bin ([guid]::NewGuid().ToString() + '.exe')
+    [IO.File]::Replace($previous,$exe,$discard)
+    Remove-Item -LiteralPath $discard
+    Remove-Item -LiteralPath $previousHash
     return
 }
 $source = Join-Path $PSScriptRoot 'koios-service.exe'
@@ -49,7 +61,9 @@ try {
     if ((Get-FileHash -LiteralPath $stage -Algorithm SHA256).Hash -ne $expected) { throw 'Staging failed' }
     if (Test-Path -LiteralPath $exe) {
         if (!$task) { throw 'Managed task missing. Inspect the existing release.' }
+        $digest = (Get-FileHash -LiteralPath $exe -Algorithm SHA256).Hash
         [IO.File]::Replace($stage,$exe,$previous)
+        Set-Content -LiteralPath $previousHash -Value $digest -Encoding ASCII
     } else {
         if ($task) { throw 'Task exists without its executable' }
         $action = New-ScheduledTaskAction -Execute $exe -Argument 'scan'

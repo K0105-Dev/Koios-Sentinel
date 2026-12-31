@@ -554,3 +554,16 @@ verified both worker interruptions using three real database files copied
 to temporary storage. The marker was clean, detected and clean again.
 System database replacement and fresh authentication remain untested.
 182 Python and 21 browser tests passed.
+
+### Packaged installer lifecycle
+
+Rebuilt both archives and compared the shipped dashboard assets byte for
+byte with the checkout. Verified the Linux recovery drill module in the
+wheel. Linux offline lifecycle and Windows ZIP viewer checks passed.
+The Windows installer now verifies its rollback copy and removes an empty
+managed directory so a clean reinstall works. The packaged script passed
+PowerShell tests on Linux using simulated Windows identity and task commands,
+including registration failure, active-task protection, corrupted payload
+and backup, rollback, reinstall and preservation of unrelated files.
+Run `pwsh -NoProfile -File tests/windows_installer_acceptance.ps1` after
+building the ZIP. Native Windows testing remains outstanding.
