@@ -66,6 +66,17 @@ def main(argv=None):
     commands.add_parser('prune', help='delete local reports older than 30 days')
     maintenance = commands.add_parser('maintenance', help='pause/resume nonessential work')
     maintenance.add_argument('mode', choices=('on', 'off'))
+    vault_parser = commands.add_parser('vault', help='owner-approved file moves after the observation pilot')
+    vault_commands = vault_parser.add_subparsers(dest='vault_command', required=True)
+    for name in ('enable', 'disable', 'list'):
+        vault_commands.add_parser(name)
+    isolate = vault_commands.add_parser('request')
+    isolate.add_argument('report_id')
+    isolate.add_argument('finding', type=positive)
+    vault_commands.add_parser('restore-request').add_argument('id')
+    apply_move = vault_commands.add_parser('apply')
+    apply_move.add_argument('id')
+    apply_move.add_argument('fingerprint')
     quarantine = commands.add_parser('quarantine-preview', help='recheck a numbered Downloads detection without moving it')
     quarantine.add_argument('report_id')
     quarantine.add_argument('finding', type=positive, help='finding number, starting at 1')
@@ -386,12 +397,28 @@ def main(argv=None):
             policy.control('emergency_stop', args.command == 'stop')
             print('Emergency stop active; scans halt at their next safe check.' if args.command == 'stop' else 'Observation resumed.')
         elif args.command == 'status':
-            print(json.dumps({'mode': 'observation', 'emergency_stop': store.setting('emergency_stop', False),
+            print(json.dumps({'mode': 'observation', 'vault_enabled': store.setting('vault_enabled', False), 'emergency_stop': store.setting('emergency_stop', False),
                               'maintenance_mode': store.setting('maintenance_mode', False),
                               'state_directory': str(store.directory), 'cloud_review_enabled': ReviewQueue(store).status()['enabled']}, indent=2))
         elif args.command == 'maintenance':
             policy.control('maintenance_mode', args.mode == 'on')
             print('Maintenance mode ' + args.mode)
+        elif args.command == 'vault':
+            from . import vault
+            if args.vault_command in ('enable', 'disable'):
+                vault.enable(store, args.vault_command == 'enable')
+                result = {'vault_enabled': store.setting('vault_enabled')}
+            elif args.vault_command == 'list':
+                result = vault.inspect_moves(store)
+            elif args.vault_command == 'apply':
+                result = vault.apply(store, args.id, args.fingerprint)
+            else:
+                action = (vault.plan(store, args.report_id, args.finding) if args.vault_command == 'request'
+                          else vault.plan(store, restore=args.id))
+                result = policy.request(action)
+            print(json.dumps(result, indent=2))
+            if isinstance(result, dict) and result.get('phase') == 'review_required':
+                return 3
         elif args.command == 'quarantine-preview':
             from .quarantine import quarantine_preview
             action = quarantine_preview(store, args.report_id, args.finding)
@@ -406,6 +433,8 @@ def main(argv=None):
             data = json.loads(args.file.read_text())
             if not isinstance(data, dict):
                 raise ValueError('Action file must contain a JSON object')
+            if isinstance(data.get('parameters'), dict) and data['parameters'].get('adapter') == 'owner_file_move':
+                raise ValueError('Use the dedicated vault request command')
             try:
                 action = Action(**data)
             except TypeError as exc:

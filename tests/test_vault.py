@@ -1,0 +1,125 @@
+import os
+from pathlib import Path
+import tempfile
+import unittest
+from unittest.mock import patch
+
+from koios_sentinel import vault
+from koios_sentinel.events import new_report, finish_report
+from koios_sentinel.policy import Policy
+from koios_sentinel.store import Store
+
+
+class VaultTests(unittest.TestCase):
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.home = Path(tmp.name).resolve()
+        self.enterContext(patch.object(Path, 'home', return_value=self.home))
+        self.enterContext(patch('koios_sentinel.quarantine.verify_detection'))
+        self.store = Store(self.home / 'state')
+        self.policy = Policy(self.store)
+        self.path = self.home / 'Downloads' / 'fixture'
+        self.path.parent.mkdir()
+        self.path.write_bytes(b'ordinary file')
+        self.path.chmod(0o700)
+        report = new_report('scan', [str(self.path)], 'files')
+        report['findings'] = [dict(path=str(self.path), signature='Fixture')]
+        self.store.save(finish_report(report))
+        self.report = report['id']
+        with patch('koios_sentinel.vault.pilot', return_value={'observed_days': 7}):
+            vault.enable(self.store, True)
+
+    def approve(self, restore=None):
+        action = vault.plan(self.store, self.report, 1, restore)
+        request = self.policy.request(action)
+        args = request['id'], request['fingerprint']
+        self.assertEqual(self.policy.decide(*args, True)['state'], 'approved')
+        return args
+
+    def test_round_trip_and_no_replay(self):
+        first = self.approve()
+        self.assertEqual(vault.apply(self.store, *first)['phase'], 'quarantined')
+        self.assertFalse(self.path.exists())
+        held = Path(vault.journal(self.store)[0]['action']['parameters']['destination'])
+        self.assertEqual(held.stat().st_mode & 0o777, 0o400)
+        with self.assertRaises(ValueError):
+            vault.apply(self.store, *first)
+        self.policy.prune(days=-1)
+        second = self.approve(first[0])
+        self.assertEqual(vault.apply(self.store, *second)['phase'], 'restored')
+        self.assertEqual(self.path.read_bytes(), b'ordinary file')
+        self.assertEqual(self.path.stat().st_mode & 0o777, 0o600)
+        self.assertFalse(held.exists())
+        with self.assertRaises(ValueError):
+            self.approve(first[0])
+
+    def test_occupied_destination(self):
+        first = self.approve()
+        vault.apply(self.store, *first)
+        second = self.approve(first[0])
+        self.path.write_bytes(b'other')
+        with self.assertRaises(ValueError):
+            vault.apply(self.store, *second)
+        self.assertEqual(self.path.read_bytes(), b'other')
+
+    def test_pilot_and_controls(self):
+        args = self.approve()
+        vault.enable(self.store, False)
+        self.assertEqual(self.policy.get(args[0])['state'], 'cancelled')
+        with self.assertRaises(ValueError):
+            vault.enable(self.store, True)
+        with self.assertRaises(ValueError):
+            self.approve()
+        self.assertTrue(self.path.exists())
+
+    def test_stop_and_maintenance(self):
+        args = self.approve()
+        self.policy.control('maintenance_mode', True)
+        with self.assertRaises(ValueError):
+            vault.apply(self.store, *args)
+        self.policy.control('maintenance_mode', False)
+        self.policy.control('emergency_stop', True)
+        self.policy.control('emergency_stop', False)
+        with self.assertRaises(ValueError):
+            vault.apply(self.store, *args)
+        self.assertTrue(self.path.exists())
+
+    def test_crash_after_move(self):
+        args = self.approve()
+        with patch('koios_sentinel.vault.reconcile', side_effect=RuntimeError):
+            with self.assertRaises(RuntimeError):
+                vault.apply(self.store, *args)
+        self.assertEqual(vault.journal(self.store)[0]['phase'], 'applying')
+        self.assertEqual(vault.inspect_moves(self.store)[0]['phase'], 'quarantined')
+        self.assertEqual(vault.inspect_moves(self.store)[0]['phase'], 'quarantined')
+        with self.assertRaises(ValueError):
+            vault.apply(self.store, *args)
+
+    def test_changed_source_and_review_only_never_move(self):
+        review = self.policy.request(vault.quarantine_preview(self.store, self.report, 1))
+        args = review['id'], review['fingerprint']
+        self.policy.decide(*args, True)
+        with self.assertRaises(ValueError):
+            vault.apply(self.store, *args)
+        args = self.approve()
+        self.path.write_text('different')
+        with self.assertRaises(ValueError):
+            vault.apply(self.store, *args)
+        self.assertEqual(self.path.read_text(), 'different')
+
+    def test_racing_destination_cannot_be_replaced(self):
+        args = self.approve()
+        original = vault.move
+        def collide(action):
+            dest = Path(action.parameters['destination'])
+            dest.parent.mkdir(mode=0o700)
+            dest.write_bytes(b'occupied')
+            original(action)
+        with patch('koios_sentinel.vault.move', side_effect=collide):
+            with self.assertRaises(OSError):
+                vault.apply(self.store, *args)
+        entry = vault.inspect_moves(self.store)[0]
+        self.assertEqual(entry['phase'], 'review_required')
+        self.assertEqual(Path(entry['action']['parameters']['destination']).read_bytes(), b'occupied')
+        self.assertEqual(self.path.read_bytes(), b'ordinary file')

@@ -619,3 +619,29 @@ destination in the preview. A failed or different detection stops review.
 Add `--request` to record an expiring review. Approving with `decide`
 repeats verification and invalidates changed evidence. This is an observation
 mode proposal only. No file is moved, deleted or restored.
+
+## Owner-directed quarantine and restore on Linux
+
+The vault is disabled by default. After reviewing seven prior local days
+with usable daily scans, the owner can opt in with `koios-sentinel vault enable`.
+This enables single-file requests only. It does not enable automatic repairs.
+The pilot count can include incomplete scans. Review their gaps first.
+
+1. Run `koios-sentinel vault request REPORT_ID 1` for the first detection.
+   Review the file, digest, risk, destination and requested permissions.
+2. Run `koios-sentinel decide REQUEST_ID FINGERPRINT approve` or use `deny`.
+3. To perform the approved move within five minutes of the request, run
+   `koios-sentinel vault apply REQUEST_ID FINGERPRINT`. Each approval works once.
+4. Use `koios-sentinel vault list` to inspect the journal. It checks interrupted
+   moves without repeating them. Investigate any `review_required` entry.
+5. To return a file, use `koios-sentinel vault restore-request QUARANTINE_REQUEST_ID`
+   and repeat steps 2 and 3 with the new ID and fingerprint. Restore only
+   after independently investigating the detection.
+
+Quarantine moves the file into a private directory on the same filesystem
+and sets owner-read-only permissions. Restoration requires the original path
+to be free and sets owner read/write permissions without execute bits.
+A move cannot revoke existing open handles or protect against malicious
+processes running as the same user. Vault files and their recovery journal
+persist beyond normal report pruning. No automatic deletion occurs.
+`koios-sentinel vault disable` cancels outstanding vault decisions.

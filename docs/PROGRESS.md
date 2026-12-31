@@ -482,3 +482,16 @@ content, same-content replacement, swapped directories, symlinks, hard links
 and unconfirmed signatures. 162 Python tests passed, including five quarantine
 tests also run against the installed CLI environment. Quarantine execution
 and restoration remain outstanding.
+
+## Single-file vault
+
+Added opt-in Linux quarantine and restore with a seven-day gate, independent
+decisions, fresh file checks, single-use claims and a persistent move journal.
+Disposable tests used simulated pilot and detection evidence with real
+filesystem moves. They covered restoration after approval-history pruning,
+conflicting paths, changed files, pause, cancellation and interruption after
+rename. 169 Python tests passed. Live vault access remains disabled.
+
+The 31 December scheduled scan checked 940 of 1,045 discovered files, with
+131 gaps and zero findings. It counted as the first usable pilot day despite
+incomplete coverage.

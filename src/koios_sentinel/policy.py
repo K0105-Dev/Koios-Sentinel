@@ -99,15 +99,18 @@ class Policy:
     def preview(self, action):
         decision = classify(action)
         holds = []
+        file_move = (action.operation in ('quarantine', 'restore') and
+                     action.parameters.get('adapter') == 'owner_file_move' and self.store.setting('vault_enabled', False))
         if action.operation not in OBSERVE:
-            if self.store.setting('observation_mode', True):
+            if self.store.setting('observation_mode', True) and not file_move:
                 holds.append('Observation mode blocks changes')
             if self.store.setting('maintenance_mode', False):
                 holds.append('Maintenance mode blocks changes')
         if self.store.setting('emergency_stop', False):
             holds.append('Emergency stop blocks new work')
-        # This milestone deliberately has no live mutation adapters.
-        if action.operation not in OBSERVE:
+        if file_move:
+            holds.append('Separate approval and explicit vault apply required')
+        elif action.operation not in OBSERVE:
             holds.append('No live action executor is installed')
         return {**decision, 'action': asdict(action), 'fingerprint': action.fingerprint(),
                 'holds': holds, 'executable': False}
@@ -146,10 +149,14 @@ class Policy:
         if (approve and verified and not self.store.setting('emergency_stop', False) and preview['state'] == 'pending' and not preview['expired']
                 and fingerprint == preview['fingerprint'] and (action.operation, action.parameters.get('adapter')) in (
                     ('install_update', 'apt_simulation'), ('refresh_definitions', 'clamav_definition_review'),
-                    ('quarantine', 'clamav_quarantine_review'))):
+                    ('quarantine', 'clamav_quarantine_review'), ('quarantine', 'owner_file_move'),
+                    ('restore', 'owner_file_move'))):
             from .updates import apt_preview, definition_preview
             try:
-                if action.operation == 'quarantine':
+                if action.parameters.get('adapter') == 'owner_file_move':
+                    from .vault import revalidate
+                    current = revalidate(self.store, action)
+                elif action.operation == 'quarantine':
                     from .quarantine import quarantine_preview
                     current = quarantine_preview(self.store, action.parameters.get('report_id'),
                                                  action.parameters.get('finding'))
