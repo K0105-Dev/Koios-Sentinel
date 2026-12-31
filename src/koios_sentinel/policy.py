@@ -144,11 +144,12 @@ class Policy:
         action = Action(**preview['action'])
         verified = action.fingerprint() == preview['fingerprint'] and classify(action)['level'] == preview['level']
         if (approve and verified and not self.store.setting('emergency_stop', False) and preview['state'] == 'pending' and not preview['expired']
-                and fingerprint == preview['fingerprint'] and action.operation == 'install_update'
-                and action.parameters.get('adapter') == 'apt_simulation'):
-            from .updates import apt_preview
+                and fingerprint == preview['fingerprint'] and (action.operation, action.parameters.get('adapter')) in (
+                    ('install_update', 'apt_simulation'), ('refresh_definitions', 'clamav_definition_review'))):
+            from .updates import apt_preview, definition_preview
             try:
-                verified = apt_preview(action.target).fingerprint() == fingerprint
+                current = apt_preview(action.target) if action.operation == 'install_update' else definition_preview()
+                verified = current.fingerprint() == fingerprint
             except (OSError, ValueError):
                 verified = False
         with self.store.connect() as db:

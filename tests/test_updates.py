@@ -81,3 +81,20 @@ Conf app (2 stable [amd64])"""
                 return dict(ok=True, text=text)
             with self.assertRaises(ValueError):
                 apt_preview('app', runner)
+
+    def test_definition_review_rechecks_exact_version_without_downloading(self):
+        from koios_sentinel.updates import definition_preview
+        def probe(argv):
+            self.assertEqual(argv, ['/usr/bin/clamscan', '--version'])
+            return dict(ok=True, text=f'ClamAV 1.4.7/{version}/Tue Jan 02 00:00:00 2024')
+        version = 123
+        action = definition_preview(probe)
+        self.assertEqual(classify(action)['level'], 'administrative')
+        self.assertFalse(self.policy.preview(action)['executable'])
+        request = self.policy.request(action)
+        version = 124
+        with patch('koios_sentinel.updates.definition_preview', return_value=definition_preview(probe)):
+            result = self.policy.decide(request['id'], request['fingerprint'], True)
+        self.assertEqual(result['state'], 'invalidated')
+        with self.assertRaises(ValueError):
+            definition_preview(lambda argv: dict(ok=True, text='ClamAV 1/123/unknown'))

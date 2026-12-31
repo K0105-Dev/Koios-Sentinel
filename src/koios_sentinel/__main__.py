@@ -66,6 +66,8 @@ def main(argv=None):
     commands.add_parser('prune', help='delete local reports older than 30 days')
     maintenance = commands.add_parser('maintenance', help='pause/resume nonessential work')
     maintenance.add_argument('mode', choices=('on', 'off'))
+    definitions = commands.add_parser('definition-preview', help='review local ClamAV definition refresh scope')
+    definitions.add_argument('--request', action='store_true', help='record a review-only request')
     update = commands.add_parser('update-preview', help='simulate one cached APT upgrade and its dependencies')
     update.add_argument('package')
     update.add_argument('--request', action='store_true', help='record a simulation-only review request')
@@ -380,11 +382,11 @@ def main(argv=None):
         elif args.command == 'maintenance':
             policy.control('maintenance_mode', args.mode == 'on')
             print('Maintenance mode ' + args.mode)
-        elif args.command == 'update-preview':
-            from .updates import apt_preview
+        elif args.command in ('update-preview', 'definition-preview'):
+            from .updates import apt_preview, definition_preview
             if store.setting('emergency_stop', False):
                 return 3
-            action = apt_preview(args.package)
+            action = apt_preview(args.package) if args.command == "update-preview" else definition_preview()
             print(json.dumps(policy.request(action) if args.request else policy.preview(action), indent=2))
         elif args.command == 'preview':
             data = json.loads(args.file.read_text())

@@ -105,6 +105,7 @@ test('inventory starts with review items and resets pagination after filtering',
   await page.goto('/#token=fixture-session');
   await page.getByRole('row').filter({hasText:'Software inventory'}).getByRole('button').click();
   const panel = page.getByRole('region', {name:'Software evidence'});
+  await expect(panel.getByRole('region', {name:'ClamAV definitions'})).toContainText('Older than 48 hours');
   await expect(panel.getByRole('table', {name:'Debian packages needing review'})).toContainText('unpacked');
   await expect(panel).toContainText('1–25 of 28');
   await panel.getByRole('button', {name:'Next'}).click();

@@ -13,6 +13,7 @@ class InventoryTests(unittest.TestCase):
         self.store = Store(Path(temp.name))
         self.marker = Path(temp.name) / 'reboot'
         self.outputs = {
+            '/usr/bin/clamscan': None,
             '/usr/bin/dpkg-query': 'private\t1\tinstall ok installed\nother\t2\tdeinstall ok config-files',
             'apt': 'Listing...\nprivate/now 1 amd64 [installed,upgradable to: 2]\nother/now 3 all [installed,local]',
             'snap': 'Name Version Rev Tracking Publisher Notes\nsecret 2 14 stable pub -',
@@ -73,3 +74,14 @@ class InventoryTests(unittest.TestCase):
             report = self.run_inventory()
             self.assertIsNone(report['dpkg_issues'])
             self.assertIn('dpkg', [gap['path'] for gap in report['skipped']])
+
+    def test_stale_definitions_and_unknown_age(self):
+        self.outputs['/usr/bin/clamscan'] = 'ClamAV 1.4.7/123/Tue Jan 02 00:00:00 2024'
+        report = self.run_inventory()
+        self.assertTrue(report['definitions']['stale'])
+        self.assertIn('stale_definitions', [f['kind'] for f in report['findings']])
+        self.assertNotIn('ClamAV', json.dumps(redacted(report)))
+        self.outputs['/usr/bin/clamscan'] = 'ClamAV 1.4.7/123/invalid'
+        report = self.run_inventory()
+        self.assertIsNone(report['definitions']['stale'])
+        self.assertIn('clamav', [gap['path'] for gap in report['skipped']])

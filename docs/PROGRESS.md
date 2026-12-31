@@ -386,3 +386,12 @@ Inventory now records dpkg configuration gaps independently of APT listing
 coverage. CLI and dashboard APT simulations repeat this check. The live
 read-only probe found no incomplete records, and the dictionaries-common
 simulation remained non-executable. 138 Python and 14 browser tests passed.
+
+## ClamAV definition review
+
+The inventory and scanner now share definition age parsing. The Linux
+dashboard shows the version and age at collection. The definition-preview
+command binds a review to the local version and age category. A changed
+version invalidated a test request. 140 Python and 14 browser tests passed.
+The pilot's local database version 28226 was within 48 hours. Remote
+candidate availability and live refresh remain unverified.

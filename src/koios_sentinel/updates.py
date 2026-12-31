@@ -1,7 +1,7 @@
 """Observation-only APT transaction planning and exact preview revalidation."""
 import re
 
-from .inventory import dpkg_issues
+from .inventory import definitions, dpkg_issues
 from .policy import Action
 from .system_snapshot import command
 
@@ -86,3 +86,18 @@ def inventory_preview(policy, report_id, package):
     with store.connect() as db:
         policy._audit(db, 'update_simulated', details={'report_id': report_id, **result})
     return result
+
+
+def definition_preview(runner=command):
+    info = definitions(runner)
+    if info['stale'] is None:
+        raise ValueError('Verify the ClamAV definition timestamp before review')
+    return Action('refresh_definitions', 'ClamAV system definitions', {
+        'adapter': 'clamav_definition_review', 'installed': info['version'],
+        'urgency': 'older than 48 hours' if info['stale'] else 'within 48 hours',
+        'candidate': 'unknown until repository contact',
+        'risk': 'A refresh downloads new detection data and may change scan results.',
+        'restart': 'Running antivirus services may need to reload definitions.',
+        'recovery': 'Previous database backup and restoration are unverified.',
+        'simulation_only': True,
+    }, 'Review a system-wide ClamAV definition refresh', requires_elevation=True, reversible=False)

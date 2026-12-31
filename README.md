@@ -367,6 +367,15 @@ matching service in `~/.config/systemd/user/`. The tray helper requires
 GTK 3 and PyGObject for /usr/bin/python3. The dashboard and notification loop
 can also run without the tray using `desktop` on its own.
 
+### ClamAV definition review
+
+Software inventory records the local engine and definition version, flags
+ages over 48 hours and labels missing timestamps as unknown. Run
+`koios-sentinel definition-preview` for refresh scope, urgency and recovery
+limitations. Add `--request` for a review-only decision. Approval rechecks
+the version and the 48-hour threshold. No repository contact, definition
+download, authentication or installation takes place.
+
 ### Debian package configuration
 
 Software inventory checks dpkg separately from the APT offer list. The local

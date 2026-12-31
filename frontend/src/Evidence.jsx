@@ -48,6 +48,14 @@ export function Inventory({report, api, stopped}) {
       source === 'apt' && p.state === 'review_required' ?
         <button disabled={!!pending || stopped} aria-label={'Preview ' + p.name} onClick={() => simulate(p.name)}>Preview</button> : '—']));
   return <section aria-label="Software evidence">
+    <section aria-label="ClamAV definitions">
+      <h3>ClamAV definitions</h3>
+      {report.definitions && <code>{report.definitions.version}</code>}
+      <p>{report.definitions?.age_hours == null ? 'Definition age unknown.' :
+        report.definitions.age_hours.toFixed(1) + ' hours old at collection.'}
+        {report.definitions?.stale && <strong className="danger-text"> Older than 48 hours. Review a refresh.</strong>}</p>
+      <p>Available version unknown. Run <code>koios-sentinel definition-preview</code> to review refresh risks locally.</p>
+    </section>
     {report.dpkg_issues == null ? <p>Debian package configuration was not verified.</p> :
       report.dpkg_issues.length > 0 ? <section className="notice">
         <p>Package configuration is incomplete. If an update is running, let it finish and collect a fresh inventory.</p>

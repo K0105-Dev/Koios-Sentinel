@@ -60,6 +60,8 @@ with tempfile.TemporaryDirectory(prefix='koios-ui-test-') as temp:
     packages = 'Listing...\n' + ''.join(f'package-{i}/now 1 amd64 [installed,upgradable to: 2]\n' for i in range(28))
     packages += 'local-only/now 3 amd64 [installed,local]'
     def inventory_runner(argv):
+        if argv[0].endswith('clamscan'):
+            return dict(ok=True, text='ClamAV 1.4.7/123/Tue Jan 02 00:00:00 2024')
         if argv[0].endswith('dpkg-query'):
             return dict(ok=True, text='unfinished\t1\tinstall ok unpacked')
         return dict(ok=argv[0] == 'apt', text=packages)

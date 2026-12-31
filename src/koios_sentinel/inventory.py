@@ -4,6 +4,14 @@ import re
 
 from .events import new_report, finish_report
 from .system_snapshot import command
+from .scanner import signature_info
+
+
+def definitions(runner=command):
+    result = runner(['/usr/bin/clamscan', '--version'])
+    if not result['ok'] or not re.fullmatch(r'ClamAV [^/\s]+/\d+/[^\r\n]{1,80}', result['text'].strip()):
+        raise ValueError('ClamAV definition version unavailable')
+    return signature_info(result['text'])
 
 
 def dpkg_issues(runner=command):
@@ -79,7 +87,7 @@ BACKENDS = {
 
 
 def collect(store, runner=command, marker=Path('/run/reboot-required')):
-    report = new_report('inventory', [*BACKENDS, 'dpkg'], 'checks')
+    report = new_report('inventory', [*BACKENDS, 'dpkg', 'clamav'], 'checks')
     report['coverage']['discovered'] = len(report['scope'])
     report['packages'] = {}
     counts = dict(installed=0, review_required=0, updater_unverified=0,
@@ -120,6 +128,19 @@ def collect(store, runner=command, marker=Path('/run/reboot-required')):
         if issues:
             report['findings'].append(dict(kind='package_state',
                 summary=f'{len(issues)} Debian package records need configuration review'))
+    if any(store.setting(key, False) for key in ('emergency_stop', 'maintenance_mode')):
+        raise InterruptedError('Inventory paused by local controls')
+    report['definitions'] = None
+    try:
+        info = report['definitions'] = definitions(runner)
+        if info['stale'] is None:
+            raise ValueError('ClamAV definition age unknown')
+        report['coverage']['checked'] += 1
+        if info['stale']:
+            report['findings'].append(dict(kind='stale_definitions',
+                summary='ClamAV definitions are older than 48 hours. Review a refresh.'))
+    except ValueError as exc:
+        report['skipped'].append(dict(path='clamav', reason=str(exc)))
     report['skipped'].append(dict(path='other software', reason='Standalone applications and other package managers are outside this inventory'))
     report['restart'] = 'requested' if marker.is_file() else 'unknown'
     for key, message in [('review_required', 'cached update offers require review'),

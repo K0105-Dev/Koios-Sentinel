@@ -14,6 +14,20 @@ def utcnow():
     return datetime.now(timezone.utc).isoformat()
 
 
+def signature_info(output, now=None):
+    version = output.strip()
+    info = dict(version=version, age_hours=None, stale=None)
+    try:
+        stamp = version.split('/', 2)[2]
+        signature_time = datetime.strptime(stamp, '%a %b %d %H:%M:%S %Y').astimezone()
+        age = ((now or datetime.now(timezone.utc)) - signature_time).total_seconds() / 3600
+        if age >= 0:
+            info.update(age_hours=round(age, 2), stale=age > 48)
+    except (IndexError, ValueError, OverflowError, OSError):
+        pass
+    return info
+
+
 class ScanDeferred(Exception):
     """A read-only scan stopped at a safe point; no clean result is implied."""
 
@@ -109,15 +123,7 @@ def scan(scopes, scanner='clamscan', timeout=3600, *, excluded_roots=(), stop_re
                                  timeout=min(timeout, 30), env=env, check=False)
         if version.returncode != 0:
             raise RuntimeError('Scanner version check failed: ' + version.stderr.strip())
-        report['signature']['version'] = version.stdout.strip()
-        try:
-            stamp = version.stdout.strip().split('/', 2)[2]
-            signature_time = datetime.strptime(stamp, '%a %b %d %H:%M:%S %Y').astimezone()
-            age = (datetime.now(timezone.utc) - signature_time).total_seconds() / 3600
-            if age >= 0:
-                report['signature'].update(age_hours=round(age, 2), stale=age > 48)
-        except (IndexError, ValueError):
-            pass
+        report['signature'] = signature_info(version.stdout)
         reason = stop_reason() if stop_reason else None
         if reason:
             raise ScanDeferred(reason)
