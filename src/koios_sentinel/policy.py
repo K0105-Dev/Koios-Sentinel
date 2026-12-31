@@ -16,7 +16,7 @@ CONTROLS = {'stop': ('emergency_stop', True), 'resume': ('emergency_stop', False
             'maintenance_on': ('maintenance_mode', True), 'maintenance_off': ('maintenance_mode', False)}
 
 OBSERVE = frozenset({'scan', 'inventory', 'diagnose', 'health_check'})
-ROUTINE = frozenset({'reconnect_idle_client', 'install_update'})
+ROUTINE = frozenset({'refresh_discovery', 'reconnect_idle_client', 'install_update'})
 RESTRICTED = frozenset({'quarantine', 'restore', 'refresh_definitions', 'restart_app'})
 ADMIN = frozenset({'firewall_rule', 'protected_setting'})
 SUPPORTED = OBSERVE | ROUTINE | RESTRICTED | ADMIN
@@ -104,8 +104,12 @@ class Policy:
         holds = []
         file_move = (action.operation in ('quarantine', 'restore') and
                      action.parameters.get('adapter') == 'owner_file_move' and self.store.setting('vault_enabled', False))
+        discovery = action.operation == 'refresh_discovery'
+        grant = self.store.setting('discovery_refresh') if discovery else None
+        approved_lookup = (discovery and grant and grant['fingerprint'] == action.fingerprint()
+                           and grant['host'] == action.target and decision['level'] == 'routine')
         if action.operation not in OBSERVE:
-            if self.store.setting('observation_mode', True) and not file_move:
+            if self.store.setting('observation_mode', True) and not file_move and not approved_lookup:
                 holds.append('Observation mode blocks changes')
             if self.store.setting('maintenance_mode', False):
                 holds.append('Maintenance mode blocks changes')
@@ -113,6 +117,9 @@ class Policy:
             holds.append('Emergency stop blocks new work')
         if file_move:
             holds.append('Separate approval and explicit vault apply required')
+        elif discovery:
+            if not approved_lookup:
+                holds.append('Enable this exact hostname after seven observation days')
         elif action.operation not in OBSERVE:
             holds.append('No live action executor is installed')
         return {**decision, 'action': asdict(action), 'fingerprint': action.fingerprint(),

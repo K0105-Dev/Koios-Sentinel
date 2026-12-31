@@ -53,7 +53,7 @@ function Discovery({disabled, onReport}) {
   }
   return <details className="panel discovery">
     <summary>Missing a device or shared service?</summary>
-    <p>Check local network and discovery settings. Use the same alias for related failures. The alias stays local and is never contacted. Enter an IP address or a name from /etc/hosts to check recent outbound UFW blocks. For printing, enter the local CUPS queue name to check whether it accepts jobs.</p>
+    <p>Check local network and discovery settings. Use the same alias for related failures. Names stay on this computer unless you enabled a specific .local lookup. Enter an IP address or a name from /etc/hosts to check recent outbound UFW blocks. For printing, enter the local CUPS queue name to check whether it accepts jobs.</p>
     <form className="record-controls" onSubmit={diagnose}>
       <select name="application" aria-label="Affected service"><option>Printing</option><option>File sharing</option><option>Other device</option></select>
       <input name="dependency" aria-label="Device alias" placeholder="Device alias" required maxLength={80}/>
@@ -90,6 +90,11 @@ function IncidentEvidence({report, disabled, onReport}) {
     {report.recheck_of && <p>{Object.keys(report.previous_values).length ? 'Changed readings are marked above.' : 'No change in comparable readings.'}</p>}
     <button disabled={busy || disabled} onClick={retry}>{busy ? 'Checking…' : 'Retry diagnostics'}</button>
     <p>Repeats local checks only. The application and its original operation will not restart.</p>
+    {report.discovery_refresh && <section className="notice" aria-label="Discovery lookup">
+      <h3>Owner-enabled IPv4 lookup</h3>
+      <p>{report.discovery_refresh.state.replaceAll('_',' ')} · Attempts {report.discovery_refresh.attempts} · {date(report.discovery_refresh.updated)}</p>
+      <p>A resolved name does not confirm the service is available. No application operation was replayed.</p>
+    </section>}
     <Outcomes report={report} api={api}/>
     {error && <p role="alert">{error}</p>}
   </section>;

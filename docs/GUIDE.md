@@ -787,3 +787,31 @@ The counts describe observations and cannot establish causation.
 The history stays in the local database and follows retention of the
 report associated with the outcome. Cloud review summaries and device
 check-ins omit the outcome records.
+
+## Optional Avahi lookup on Linux
+
+This policy starts disabled. After seven prior local days with usable
+scheduled scans, the owner can allow an IPv4 lookup for **one** exact
+lowercase `.local` hostname. The name can become visible on the local
+network. Use this only on a trusted network. Avahi must be available.
+
+```sh
+koios-sentinel discovery-refresh preview desk.local
+koios-sentinel discovery-refresh enable desk.local --allow-local-network-query
+koios-sentinel discovery-refresh status
+koios-sentinel discovery-refresh disable
+```
+
+While enabled, a new **File sharing** or **Other device** discovery
+diagnosis for that exact alias invokes Avahi. A different name replaces
+the previous authorization when enabled. Printing, other aliases and
+**Retry diagnostics** never trigger this lookup. Emergency stop and
+maintenance prevent new attempts. An in-flight lookup can finish.
+
+Koios allows one lookup sequence per incident and hostname. Each attempt
+has a five-second timeout. An unavailable response allows one retry.
+Unexpected output stays unverified. An interrupted sequence stays
+unconfirmed and is not replayed. The activity log records the policy,
+attempts and results without the returned address. A successful answer
+may come from cache. It does not verify a file share or replay a failed
+operation. Use the incident outcome form to record actual recovery.

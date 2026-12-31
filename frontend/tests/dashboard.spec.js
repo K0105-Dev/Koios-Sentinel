@@ -471,11 +471,13 @@ test('incident outcomes are explicit and editable without a repair', async ({pag
 test('matching history suggests a successful step and keeps failures visible', async ({page}) => {
   await page.route('**/api/reports/history-example', route => route.fulfill({json:{
     id:'history-example',event_type:'incident',status:'incomplete',scope:['File sharing'],
+    discovery_refresh:{state:'resolved',attempts:2,updated:'2026-12-30T12:00:00Z'},
     findings:[],skipped:[],errors:[],evidence:{},outcomes:{current:null,steps:['waited','refreshed_discovery'],
     prior:[{step:'waited',worked:0,total:2},{step:'refreshed_discovery',worked:2,total:3}]}
   }}));
   await page.goto('/#token=fixture-session&report=history-example');
   const panel = page.getByRole('region',{name:'Incident outcomes'});
+  await expect(page.getByRole('region',{name:'Discovery lookup'})).toContainText('resolved · Attempts 2');
   await expect(panel).toContainText('0 of 2 earlier incidents');
   await expect(panel).not.toContainText('Consider waiting');
   await expect(panel).toContainText('2 of 3 earlier incidents');

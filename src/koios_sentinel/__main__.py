@@ -53,6 +53,14 @@ def main(argv=None):
     incident.add_argument('application')
     incident.add_argument('symptom', choices=KINDS)
     incident.add_argument('--dependency', help='local alias for a shared device or service')
+    discovery = commands.add_parser('discovery-refresh', help='manage one owner-approved Avahi hostname lookup')
+    modes = discovery.add_subparsers(dest='refresh_mode', required=True)
+    modes.add_parser('preview').add_argument('host')
+    enable_refresh = modes.add_parser('enable')
+    enable_refresh.add_argument('host')
+    enable_refresh.add_argument('--allow-local-network-query', action='store_true', required=True)
+    modes.add_parser('disable')
+    modes.add_parser('status')
     commands.add_parser('failed-services', help='observe failed user services once')
     commands.add_parser('health', help='sample device sensors and application resources')
     commands.add_parser('inventory', help='record installed packages and cached update offers')
@@ -189,6 +197,17 @@ def main(argv=None):
             return 0
         store = Store(args.state_dir)
         policy = Policy(store)
+        if args.command == 'discovery-refresh':
+            from .discovery import action, configure
+            if args.refresh_mode == 'preview':
+                result = policy.preview(action(args.host))
+            elif args.refresh_mode == 'status':
+                grant = store.setting('discovery_refresh')
+                result = {'enabled': bool(grant), 'host': grant['host'] if grant else None}
+            else:
+                result = configure(store, args.host if args.refresh_mode == 'enable' else None)
+            print(json.dumps(result, indent=2))
+            return 0
         if args.command in ('diagnose', 'failed-services'):
             if store.setting('emergency_stop', False):
                 return 3

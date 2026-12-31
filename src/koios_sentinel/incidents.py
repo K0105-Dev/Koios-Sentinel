@@ -194,6 +194,11 @@ class Incidents:
                     report TEXT PRIMARY KEY REFERENCES reports(id) ON DELETE CASCADE,
                     incident TEXT NOT NULL, grouping TEXT NOT NULL, observed TEXT NOT NULL,
                     app TEXT NOT NULL, source_id TEXT UNIQUE);
+                CREATE TABLE IF NOT EXISTS discovery_runs (
+                    incident TEXT NOT NULL, host TEXT NOT NULL,
+                    report TEXT NOT NULL REFERENCES reports(id) ON DELETE CASCADE,
+                    state TEXT NOT NULL, attempts INTEGER NOT NULL, updated TEXT NOT NULL,
+                    PRIMARY KEY(incident, host));
                 CREATE TABLE IF NOT EXISTS incident_outcomes (
                     incident TEXT NOT NULL, context TEXT NOT NULL,
                     report TEXT NOT NULL REFERENCES reports(id) ON DELETE CASCADE,
@@ -290,6 +295,9 @@ class Incidents:
             self.store.insert_report(db, report)
             db.execute('INSERT INTO incident_events VALUES (?,?,?,?,?,?)',
                        (report['id'], incident, grouping, now, app, source_id))
+        if kind == 'discovery':
+            from .discovery import refresh
+            refresh(self.store, report)
         self.store.prune()
         return report
 
@@ -299,7 +307,7 @@ class Incidents:
         report.update(application=app, symptom=kind, dependency=dependency, evidence=facts)
         report['coverage'].update(discovered=len(facts), checked=sum(v is not None for v in facts.values()))
         report['skipped'] = [dict(path=k, reason='Evidence unavailable') for k,v in facts.items() if v is None]
-        report['limitations'] = ['A configured resolver or route does not establish reachability. No DNS query was sent or crash dump collected. No repair was attempted.']
+        report['limitations'] = ['A configured resolver or route does not establish reachability. These readings exclude any separate owner-enabled discovery lookup. No crash dump was collected.']
         if 'hosts_addresses' in facts:
             report['limitations'].append('Only /etc/hosts was checked for this name. A missing entry does not indicate a DNS failure. Firewall counts include all matching addresses.')
         if 'ufw_outbound' in facts:

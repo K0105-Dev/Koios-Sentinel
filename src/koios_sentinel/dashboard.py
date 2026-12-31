@@ -110,6 +110,10 @@ class Handler(BaseHTTPRequestHandler):
                     from .incidents import Incidents
                     report['outcomes'] = Incidents(store).history(report)
                     with store.connect() as db:
+                        discovery = db.execute('SELECT state,attempts,updated FROM discovery_runs WHERE incident=? AND host=?',
+                                               (report['incident_id'], report['dependency'])).fetchone()
+                        if discovery:
+                            report['discovery_refresh'] = dict(state=discovery[0], attempts=discovery[1], updated=discovery[2])
                         report['related'] = [dict(id=row[0], app=row[1], observed=row[2], recheck=row[3] == "recheck") for row in db.execute(
                             'SELECT report, app, observed, grouping FROM incident_events WHERE incident=? ORDER BY observed DESC LIMIT 100',
                             (report['incident_id'],))]

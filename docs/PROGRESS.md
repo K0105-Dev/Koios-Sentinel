@@ -640,3 +640,14 @@ matching boundaries, dashboard edits and absence of action requests.
 191 Python and 28 browser tests passed. Rebuilt both archives and passed
 Linux offline lifecycle and Windows ZIP viewer checks. The installed
 dashboard rejected an unauthenticated outcome submission.
+
+### Owner-enabled local name resolution
+
+Added a named policy for one Avahi hostname after the pilot. A matching
+discovery incident can invoke a bounded IPv4 lookup and retry once.
+Simulated resolver tests covered the pilot gate, exact target, pause and
+revocation during retry, wrong responses, interruption and deduplication.
+197 Python and 28 browser tests passed. Rebuilt both bundles and verified
+the Linux lifecycle and Windows ZIP viewer. The installed policy is off.
+The pilot has one usable day. No live lookup was requested or tested,
+and application-level recovery remains unverified.
