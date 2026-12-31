@@ -567,3 +567,13 @@ including registration failure, active-task protection, corrupted payload
 and backup, rollback, reinstall and preservation of unrelated files.
 Run `pwsh -NoProfile -File tests/windows_installer_acceptance.ps1` after
 building the ZIP. Native Windows testing remains outstanding.
+
+### Windows worker process tests
+
+Added a manual Windows CI workflow and a process test using a disposable
+profile, paths with spaces and a stand-in Defender executable. The Linux
+host build passed retry, stop during scan, persistent pause, resume and
+duplicate ingestion checks. Go tests, Windows fixture cross-compilation,
+ZIP viewer and isolated Tk popup tests passed. Workflow YAML and paths
+were checked locally. No workflow was pushed or dispatched. The Windows
+executable, real Defender and Windows task registration still need native tests.

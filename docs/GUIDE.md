@@ -686,3 +686,17 @@ A match cannot identify the sending application. Zero matches cannot rule out
 a block. Missing, empty or unreadable logs leave the reading unavailable.
 Koios stores the count and the local alias without copying log lines into the
 report, contacting the peer or changing firewall rules.
+
+## Windows package acceptance
+
+The manual **Windows package acceptance** workflow builds a ZIP on a Windows
+runner and exercises its worker, local dashboard and popup controls. It uses
+a temporary profile and a stand-in Defender executable. The worker can still
+read the host's signature timestamp. The workflow does not register tasks,
+install the application or send test files to Defender.
+
+After building the ZIP, run `python tests/windows_worker_acceptance.py` to
+check the retry limit, interruption during a scan, persistence of the stop
+flag, resume and report ingestion. On Windows this runs the packaged EXE.
+On Linux it builds the same entry point for the host. Neither run establishes
+real Defender coverage or verifies Task Scheduler on a second laptop.
