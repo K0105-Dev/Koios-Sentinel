@@ -31,8 +31,10 @@ def notification_text(report, kind, device_alias='This device'):
                 'scan_failed': 'Scan failed after retry', 'monthly_review': 'Monthly review ready'}
     if report.get('event_type') == 'watchdog':
         headings['urgent_finding'] = 'Scheduled worker needs attention'
+    findings, gaps = len(report['findings']), len(report['skipped'])
     body = (f'{device_alias}: {headings[kind]}.\n'
-            f"{len(report['findings'])} findings, {len(report['skipped'])} coverage gaps. "
+            f"{findings} {'finding' if findings == 1 else 'findings'}, "
+            f"{gaps} coverage {'gap' if gaps == 1 else 'gaps'}. "
             f"Status: {report['status']}.\nReport: {report['id']}")
     if kind == 'integrity_change':
         counts = report['change_counts']
