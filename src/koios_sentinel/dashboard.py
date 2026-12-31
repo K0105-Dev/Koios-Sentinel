@@ -106,7 +106,9 @@ class Handler(BaseHTTPRequestHandler):
                 self.send_body(200, [redacted(r) for r in store.reports(100)])
             elif path.startswith('/api/reports/'):
                 report = store.get(path.removeprefix('/api/reports/'))
-                if report and report['event_type'] == 'incident':
+                if report and report['event_type'] == 'incident' and self.server.defender_state is None:
+                    from .incidents import Incidents
+                    report['outcomes'] = Incidents(store).history(report)
                     with store.connect() as db:
                         report['related'] = [dict(id=row[0], app=row[1], observed=row[2], recheck=row[3] == "recheck") for row in db.execute(
                             'SELECT report, app, observed, grouping FROM incident_events WHERE incident=? ORDER BY observed DESC LIMIT 100',
@@ -157,7 +159,7 @@ class Handler(BaseHTTPRequestHandler):
         if not self.check_origin() or not self.authenticated():
             return
         path = unquote(urlsplit(self.path).path)
-        diagnose = path in ('/api/diagnose', '/api/recheck') and self.server.defender_state is None
+        diagnose = path in ('/api/diagnose', '/api/recheck', '/api/incident-outcome') and self.server.defender_state is None
         preview = path in ('/api/update-preview', '/api/definition-preview') and self.server.defender_state is None
         control = path == '/api/defender-control' and self.server.defender_state is not None
         linux_control = path == '/api/observation-control' and self.server.defender_state is None
@@ -245,6 +247,13 @@ class Handler(BaseHTTPRequestHandler):
                 return
             if diagnose:
                 from .incidents import Incidents
+                if path == '/api/incident-outcome':
+                    if (not isinstance(body, dict) or set(body) != {'report_id','step','result'}
+                            or not all(isinstance(v, str) and 0 < len(v) <= 128 for v in body.values())):
+                        raise ValueError('Choose an incident, a step and an outcome')
+                    history = Incidents(self.server.store).outcome(body['report_id'], body['step'], body['result'])
+                    self.send_body(200, history)
+                    return
                 if path == '/api/recheck':
                     if (not isinstance(body, dict) or set(body) != {'report_id'}
                             or not isinstance(body['report_id'], str) or not 1 <= len(body['report_id']) <= 128):

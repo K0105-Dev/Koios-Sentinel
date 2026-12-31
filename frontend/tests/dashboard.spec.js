@@ -447,3 +447,37 @@ test('Ask Koios uses only existing preview endpoints and clears failed previews'
   await expect(panel).toContainText('I can only answer questions');
   expect(posts).toEqual(['/api/update-preview','/api/definition-preview']);
 });
+
+test('incident outcomes are explicit and editable without a repair', async ({page}) => {
+  await page.goto('/#token=fixture-session');
+  await page.getByText('Missing a device or shared service?').click();
+  await page.getByLabel('Affected service').selectOption({label:'File sharing'});
+  await page.getByLabel('Device alias').fill('Test share');
+  await page.getByRole('button',{name:'Diagnose now'}).click();
+  const outcomes = page.getByRole('region',{name:'Incident outcomes'});
+  const posts = [];
+  page.on('request', req => {if (req.method()==='POST') posts.push(new URL(req.url()).pathname);});
+  await outcomes.getByLabel('Step tried').selectOption('refreshed_discovery');
+  await outcomes.getByLabel('Original operation outcome').selectOption('failed');
+  await outcomes.getByText('Save outcome').click();
+  await expect(outcomes.getByRole('status')).toContainText('Still failed');
+  await outcomes.getByLabel('Step tried').selectOption('refreshed_discovery');
+  await outcomes.getByLabel('Original operation outcome').selectOption('worked');
+  await outcomes.getByText('Correct outcome').click();
+  await expect(outcomes.getByRole('status')).toContainText('Worked afterward');
+  expect(posts).toEqual(['/api/incident-outcome','/api/incident-outcome']);
+});
+
+test('matching history suggests a successful step and keeps failures visible', async ({page}) => {
+  await page.route('**/api/reports/history-example', route => route.fulfill({json:{
+    id:'history-example',event_type:'incident',status:'incomplete',scope:['File sharing'],
+    findings:[],skipped:[],errors:[],evidence:{},outcomes:{current:null,steps:['waited','refreshed_discovery'],
+    prior:[{step:'waited',worked:0,total:2},{step:'refreshed_discovery',worked:2,total:3}]}
+  }}));
+  await page.goto('/#token=fixture-session&report=history-example');
+  const panel = page.getByRole('region',{name:'Incident outcomes'});
+  await expect(panel).toContainText('0 of 2 earlier incidents');
+  await expect(panel).not.toContainText('Consider waiting');
+  await expect(panel).toContainText('2 of 3 earlier incidents');
+  await expect(panel).toContainText('Consider refreshing the device list');
+});

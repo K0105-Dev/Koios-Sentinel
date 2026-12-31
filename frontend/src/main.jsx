@@ -1,3 +1,4 @@
+import Outcomes from './Outcomes.jsx';
 import Ask from './Ask.jsx';
 import Devices from './Devices.jsx';
 import {Health, Inventory, Pilot, ScanGaps} from './Evidence.jsx';
@@ -89,6 +90,7 @@ function IncidentEvidence({report, disabled, onReport}) {
     {report.recheck_of && <p>{Object.keys(report.previous_values).length ? 'Changed readings are marked above.' : 'No change in comparable readings.'}</p>}
     <button disabled={busy || disabled} onClick={retry}>{busy ? 'Checking…' : 'Retry diagnostics'}</button>
     <p>Repeats local checks only. The application and its original operation will not restart.</p>
+    <Outcomes report={report} api={api}/>
     {error && <p role="alert">{error}</p>}
   </section>;
 }

@@ -769,3 +769,21 @@ tab or reload. Report lookups and previews use the authenticated local
 dashboard. Previews send the report ID and, for APT, the package name.
 Successful previews leave an activity record even after clearing chat.
 Chat cannot approve, install, quarantine, restore or run commands.
+
+## Remember incident outcomes on Linux
+
+In an incident report, choose a step you already tried and record whether
+the original operation worked afterward. A diagnostic recheck alone cannot
+establish recovery. **Correct outcome** replaces the current answer for that
+application, symptom and dependency within the incident. The activity log
+retains the correction. No command runs and no approval is created.
+
+When the same application, symptom, dependency and diagnostic grouping
+recur in a later incident, Koios shows the earlier counts for each step.
+It suggests a step only when the operation worked afterward in more than
+half of those recorded cases. Even one report can meet that threshold.
+The counts describe observations and cannot establish causation.
+
+The history stays in the local database and follows retention of the
+report associated with the outcome. Cloud review summaries and device
+check-ins omit the outcome records.

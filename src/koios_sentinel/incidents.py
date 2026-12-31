@@ -176,6 +176,15 @@ def correlation(app, kind, dependency, facts):
     return [app, kind, dependency], 'Evidence is limited to this application and failure type.'
 
 
+def outcome_steps(symptom):
+    steps = ['waited']
+    if symptom in NETWORK:
+        steps.extend(['checked_connection', 'reconnected_idle'])
+    if symptom == 'discovery':
+        steps.append('refreshed_discovery')
+    return steps
+
+
 class Incidents:
     def __init__(self, store, probe=evidence, clock=utcnow):
         self.store, self.probe, self.clock = store, probe, clock
@@ -185,9 +194,61 @@ class Incidents:
                     report TEXT PRIMARY KEY REFERENCES reports(id) ON DELETE CASCADE,
                     incident TEXT NOT NULL, grouping TEXT NOT NULL, observed TEXT NOT NULL,
                     app TEXT NOT NULL, source_id TEXT UNIQUE);
+                CREATE TABLE IF NOT EXISTS incident_outcomes (
+                    incident TEXT NOT NULL, context TEXT NOT NULL,
+                    report TEXT NOT NULL REFERENCES reports(id) ON DELETE CASCADE,
+                    step TEXT NOT NULL, result TEXT NOT NULL, recorded TEXT NOT NULL,
+                    PRIMARY KEY(incident, context));
                 CREATE INDEX IF NOT EXISTS incident_group ON incident_events(grouping, observed);
                 CREATE INDEX IF NOT EXISTS incident_members ON incident_events(incident, observed);
             ''')
+
+    @staticmethod
+    def _context(db, report):
+        # Rechecks can have different readings. Match the original failure.
+        row = db.execute("""SELECT grouping, observed FROM incident_events JOIN reports
+            ON reports.id=incident_events.report WHERE incident=? AND app=? AND grouping!='recheck'
+            AND json_extract(body,'$.symptom')=? AND json_extract(body,'$.dependency') IS ?
+            ORDER BY observed, incident_events.rowid LIMIT 1""",
+            (report['incident_id'], report['application'], report['symptom'], report['dependency'])).fetchone()
+        if not row:
+            raise ValueError('Original incident evidence is unavailable')
+        return json.dumps([report['application'], report['symptom'], report['dependency'], row[0]]), row[1]
+
+    def outcome(self, identifier, step, result):
+        """Store an owner observation separately from immutable diagnostic evidence."""
+        from .policy import Policy
+        policy = Policy(self.store)
+        if result not in ('worked', 'failed'):
+            raise ValueError('Choose whether the original operation worked')
+        with self.store.connect() as db:
+            db.execute('BEGIN IMMEDIATE')
+            row = db.execute('SELECT body FROM reports WHERE id=?', (identifier,)).fetchone()
+            report = json.loads(row[0]) if row else None
+            if not report or report['event_type'] != 'incident' or step not in outcome_steps(report['symptom']):
+                raise ValueError('Choose a supported step for this incident')
+            context, _ = self._context(db, report)
+            db.execute("""INSERT INTO incident_outcomes VALUES (?,?,?,?,?,?)
+                ON CONFLICT(incident,context) DO UPDATE SET report=excluded.report,
+                step=excluded.step,result=excluded.result,recorded=excluded.recorded""",
+                (report['incident_id'], context, identifier, step, result, self.clock()))
+            policy._audit(db, 'incident_outcome', details=dict(report_id=identifier, step=step, result=result))
+        return self.history(report)
+
+    def history(self, report):
+        with self.store.connect() as db:
+            try:
+                context, observed = self._context(db, report)
+            except ValueError:
+                return None
+            current = db.execute("""SELECT step,result,recorded FROM incident_outcomes
+                WHERE incident=? AND context=?""", (report['incident_id'], context)).fetchone()
+            prior = db.execute("""SELECT step, sum(result='worked'), count(*) FROM incident_outcomes
+                WHERE context=? AND incident!=? AND recorded < ? GROUP BY step ORDER BY step""",
+                (context, report['incident_id'], observed)).fetchall()
+        return dict(steps=outcome_steps(report['symptom']),
+                    current=dict(step=current[0], result=current[1], recorded=current[2]) if current else None,
+                    prior=[dict(step=step, worked=worked, total=count) for step, worked, count in prior])
 
     def record(self, app, kind, dependency=None, source_id=None, service_fields=None):
         if kind not in KINDS or not app or any(not isinstance(v, str) or not v.isprintable()

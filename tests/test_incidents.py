@@ -16,6 +16,38 @@ class IncidentTests(unittest.TestCase):
         self.facts = dict(network='link_up', memory_pressure=False)
         self.inc = Incidents(self.store, lambda: self.facts.copy(), lambda: self.now.isoformat())
 
+    def test_outcomes_are_per_incident_and_do_not_change_reports(self):
+        first = self.inc.record('Files', 'discovery', 'private alias')
+        self.inc.outcome(first['id'], 'refreshed_discovery', 'failed')
+        recheck = self.inc.recheck(first['id'])
+        self.inc.outcome(recheck['id'], 'refreshed_discovery', 'worked')
+        self.assertEqual(self.inc.history(first)['current']['result'], 'worked')
+        self.assertEqual(self.store.get(first['id']), first)
+        self.assertNotIn('refreshed_discovery', json.dumps(redacted(recheck)))
+        self.now += timedelta(minutes=15)
+        later = self.inc.record('Files', 'discovery', 'private alias')
+        self.assertEqual(self.inc.history(later)['prior'],
+                         [dict(step='refreshed_discovery', worked=1, total=1)])
+        for args in [('Print', 'discovery', 'private alias'), ('Files', 'timeout', 'private alias'),
+                     ('Files', 'discovery', 'other alias')]:
+            self.assertFalse(self.inc.history(self.inc.record(*args))['prior'])
+        self.facts['network'] = 'links_down'
+        self.assertFalse(self.inc.history(self.inc.record('Files','discovery','private alias'))['prior'])
+        with self.store.connect() as db:
+            self.assertEqual(db.execute('SELECT count(*) FROM action_requests').fetchone()[0], 0)
+            db.execute('DELETE FROM reports WHERE id=?', (recheck['id'],))
+        self.assertFalse(self.inc.history(later)['prior'])
+
+    def test_outcomes_reject_unsupported_steps_and_record_failures(self):
+        report = self.inc.record('service', 'failed_service')
+        for step, result in [('reconnected_idle','worked'), ('restart','worked'), ('waited','approve')]:
+            with self.assertRaises(ValueError):
+                self.inc.outcome(report['id'], step, result)
+        self.inc.outcome(report['id'], 'waited', 'failed')
+        self.now += timedelta(minutes=15)
+        later = self.inc.record('service', 'failed_service')
+        self.assertEqual(self.inc.history(later)['prior'], [dict(step='waited', worked=0, total=1)])
+
     def test_shared_dependency_one_alert_immutable_reports(self):
         first = self.inc.record('private-print', 'discovery', 'office-device')
         second = self.inc.record('private-share', 'timeout', 'office-device')

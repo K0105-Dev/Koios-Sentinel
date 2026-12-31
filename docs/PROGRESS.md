@@ -630,3 +630,13 @@ coverage explanations, package follow-ups, preview failure handling and
 rejection of command-like text. All 26 browser tests, Linux offline
 lifecycle and the Windows ZIP viewer checks passed. Both local archives
 were rebuilt. Verified the installed dashboard serves the new script.
+
+### Incident outcome history
+
+Installed owner-reported outcomes and local suggestions for matching Linux
+incidents. Corrections replace a single observation without rewriting the
+diagnostic report. Tests covered successful and failed steps, retention,
+matching boundaries, dashboard edits and absence of action requests.
+191 Python and 28 browser tests passed. Rebuilt both archives and passed
+Linux offline lifecycle and Windows ZIP viewer checks. The installed
+dashboard rejected an unauthenticated outcome submission.
