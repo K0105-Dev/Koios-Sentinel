@@ -145,10 +145,16 @@ class Policy:
         verified = action.fingerprint() == preview['fingerprint'] and classify(action)['level'] == preview['level']
         if (approve and verified and not self.store.setting('emergency_stop', False) and preview['state'] == 'pending' and not preview['expired']
                 and fingerprint == preview['fingerprint'] and (action.operation, action.parameters.get('adapter')) in (
-                    ('install_update', 'apt_simulation'), ('refresh_definitions', 'clamav_definition_review'))):
+                    ('install_update', 'apt_simulation'), ('refresh_definitions', 'clamav_definition_review'),
+                    ('quarantine', 'clamav_quarantine_review'))):
             from .updates import apt_preview, definition_preview
             try:
-                current = apt_preview(action.target) if action.operation == 'install_update' else definition_preview()
+                if action.operation == 'quarantine':
+                    from .quarantine import quarantine_preview
+                    current = quarantine_preview(self.store, action.parameters.get('report_id'),
+                                                 action.parameters.get('finding'))
+                else:
+                    current = apt_preview(action.target) if action.operation == 'install_update' else definition_preview()
                 verified = current.fingerprint() == fingerprint
             except (OSError, ValueError):
                 verified = False

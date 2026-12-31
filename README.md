@@ -605,3 +605,16 @@ CUPS socket and matches the name in memory. Retry diagnostics repeats the
 lookup. A queue can accept jobs even when the physical printer is offline.
 No print job is submitted. The alias is never passed to lpstat. A missing
 client or unrecognized response leaves the check unavailable.
+
+### Review a ClamAV quarantine proposal
+
+Use `koios-sentinel report REPORT_ID` to inspect a local scan. The command
+`koios-sentinel quarantine-preview REPORT_ID 1` checks the first finding.
+It accepts owner-controlled, single-link regular files under ~/Downloads
+up to 16 MiB and rejects symlink paths. It sends the bytes to local ClamAV
+for another scan and records the exact file identity, digest and proposed
+destination in the preview. A failed or different detection stops review.
+
+Add `--request` to record an expiring review. Approving with `decide`
+repeats verification and invalidates changed evidence. This is an observation
+mode proposal only. No file is moved, deleted or restored.

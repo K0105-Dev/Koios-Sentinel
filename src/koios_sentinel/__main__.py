@@ -66,6 +66,10 @@ def main(argv=None):
     commands.add_parser('prune', help='delete local reports older than 30 days')
     maintenance = commands.add_parser('maintenance', help='pause/resume nonessential work')
     maintenance.add_argument('mode', choices=('on', 'off'))
+    quarantine = commands.add_parser('quarantine-preview', help='recheck a numbered Downloads detection without moving it')
+    quarantine.add_argument('report_id')
+    quarantine.add_argument('finding', type=positive, help='finding number, starting at 1')
+    quarantine.add_argument('--request', action='store_true', help='record a review-only request')
     definitions = commands.add_parser('definition-preview', help='review local ClamAV definition refresh scope')
     definitions.add_argument('--request', action='store_true', help='record a review-only request')
     update = commands.add_parser('update-preview', help='simulate one cached APT upgrade and its dependencies')
@@ -388,6 +392,10 @@ def main(argv=None):
         elif args.command == 'maintenance':
             policy.control('maintenance_mode', args.mode == 'on')
             print('Maintenance mode ' + args.mode)
+        elif args.command == 'quarantine-preview':
+            from .quarantine import quarantine_preview
+            action = quarantine_preview(store, args.report_id, args.finding)
+            print(json.dumps(policy.request(action) if args.request else policy.preview(action), indent=2))
         elif args.command in ('update-preview', 'definition-preview'):
             from .updates import apt_preview, definition_preview
             if store.setting('emergency_stop', False):

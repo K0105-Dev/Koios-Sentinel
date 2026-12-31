@@ -472,3 +472,13 @@ reports. Status filters and numbered pages include report type, time and
 local evidence links. Verified 105 reports with identical timestamps,
 authentication and malformed query rejection. 157 Python and 18 browser tests
 passed. The rebuilt Windows archive passed the Linux fixture acceptance test.
+
+## Quarantine review
+
+The Linux CLI can now recheck one numbered ClamAV finding in Downloads.
+Approval repeats the byte scan and identity comparison. A harmless private
+ClamAV signature verified the real scanner path. Tests rejected changed
+content, same-content replacement, swapped directories, symlinks, hard links
+and unconfirmed signatures. 162 Python tests passed, including five quarantine
+tests also run against the installed CLI environment. Quarantine execution
+and restoration remain outstanding.
