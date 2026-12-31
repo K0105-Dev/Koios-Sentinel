@@ -655,3 +655,17 @@ After interruption, verified outcomes appear in report history. Uncertain
 outcomes also raise an alert. Open the local report to inspect the source,
 destination and any verified source permissions. Recovery checks can run
 during emergency stop and never retry a move.
+
+## Check recent outbound firewall blocks
+
+For **File sharing** or **Other device**, enter a literal IPv4 or IPv6 address
+as the device alias. Koios compares the address locally against up to 256
+recent UFW block records in the current boot's kernel journal. Only outbound
+traffic from this host in the last ten minutes counts. Retry repeats the
+lookup with a new time window. Hostnames and scoped IPv6 addresses skip this
+check. Printing uses the queue name instead.
+
+A match cannot identify the sending application. Zero matches cannot rule out
+a block. Missing, empty or unreadable logs leave the reading unavailable.
+Koios stores the count and the local alias without copying log lines into the
+report, contacting the peer or changing firewall rules.

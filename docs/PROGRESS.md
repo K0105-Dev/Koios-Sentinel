@@ -520,3 +520,11 @@ the original evidence in pages of 25. All 20 browser tests passed. The installed
 dashboard rendered the saved scheduled report in a local browser with 105 scanner
 limits, 22 access denials and four exclusions. This improves review only. The
 scan remains incomplete.
+
+### Local firewall evidence
+
+Installed the bounded UFW journal check for literal peers and retries.
+The live journal returned zero matches for a documentation address.
+Synthetic records verified outbound filtering and IPv6 normalization.
+175 Python and 20 browser tests passed. Application attribution and
+privileged firewall changes remain unimplemented.

@@ -56,6 +56,39 @@ def evidence(sysroot=Path('/sys'), proc=Path('/proc'), resolver=Path('/etc/resol
     return facts
 
 
+def firewall_evidence(dependency, runner=command):
+    """Match literal peers locally without passing user input to journalctl."""
+    if not dependency or '%' in dependency:
+        return {}
+    try:
+        peer = ipaddress.ip_address(dependency)
+    except ValueError:
+        return {}
+    result = runner(['/usr/bin/journalctl', '-k', '--since=-10min', '--grep=^\\[UFW BLOCK\\]',
+                     '--output=json', '--output-fields=MESSAGE', '--no-pager', '-n', '256'])
+    unavailable = {'ufw_outbound': None}
+    if not result['ok'] or not result['text'].strip():
+        return unavailable
+    matches = 0
+    for line in result['text'].splitlines():
+        try:
+            message = json.loads(line)['MESSAGE']
+            if not isinstance(message, str) or not message.startswith('[UFW BLOCK] '):
+                return unavailable
+            # Ignore embedded original headers in ICMP errors.
+            header = message.split(' [', 1)[0]
+            fields = dict(part.split('=', 1) for part in header.split() if '=' in part)
+            destination = ipaddress.ip_address(fields['DST'])
+            if not fields['IN'] and fields['OUT'] and destination == peer:
+                matches += 1
+        except (KeyError, TypeError, ValueError):
+            return unavailable
+    return {'ufw_outbound': matches}
+
+
+BLOCK_NOTE = 'Recent UFW logs show outbound blocks to this address. The sending application is unknown.'
+
+
 SERVICE_RESULTS = {
     'oom-kill': 'The service manager reported an out-of-memory kill. Check service memory limits and device pressure.',
     'timeout': 'A service operation timed out. This alone does not establish a network outage.',
@@ -95,6 +128,8 @@ def correlation(app, kind, dependency, facts):
         return ['network', 'links_down'], 'All observed links are down. A wider outage is possible.'
     if kind == 'discovery' and facts.get('discovery_service') == 'failed':
         return ['service', 'avahi'], 'The local mDNS discovery service failed. Devices using other discovery methods may be unaffected.'
+    if kind in NETWORK and facts.get('ufw_outbound'):
+        return ['ufw', dependency], BLOCK_NOTE
     if kind in NETWORK and dependency:
         return ['dependency', dependency], 'Failures may share a dependency. The cause is unconfirmed.'
     if kind == 'permission_denied':
@@ -128,6 +163,8 @@ class Incidents:
                 if db.execute('SELECT 1 FROM incident_events WHERE source_id=?', (source_id,)).fetchone():
                     return None
         facts = dict(self.probe())
+        if kind in NETWORK and app != 'Printing':
+            facts.update(firewall_evidence(dependency))
         if app == 'Printing' and kind == 'discovery':
             facts['print_queue'] = queue_status(dependency)
         if kind == 'failed_service' and service_fields is not None:
@@ -164,7 +201,9 @@ class Incidents:
         report.update(application=app, symptom=kind, dependency=dependency, evidence=facts)
         report['coverage'].update(discovered=len(facts), checked=sum(v is not None for v in facts.values()))
         report['skipped'] = [dict(path=k, reason='Evidence unavailable') for k,v in facts.items() if v is None]
-        report['limitations'] = ['A configured resolver or route does not establish reachability. No DNS query, firewall decision or crash dump was collected. No repair was attempted.']
+        report['limitations'] = ['A configured resolver or route does not establish reachability. No DNS query was sent or crash dump collected. No repair was attempted.']
+        if 'ufw_outbound' in facts:
+            report['limitations'].append('Only the latest 256 visible UFW block records from the last ten minutes are checked. A zero count cannot rule out a firewall block.')
         if 'print_queue' in facts:
             report['limitations'].append('The alias is matched against local CUPS queue names. Queue acceptance cannot verify printer reachability or successful printing. No job was submitted.')
         return report
@@ -178,6 +217,8 @@ class Incidents:
             raise ValueError('Choose a local incident report')
         app = previous['application']
         facts = dict(self.probe())
+        if previous['symptom'] in NETWORK and app != 'Printing':
+            facts.update(firewall_evidence(previous['dependency'], runner))
         if app == 'Printing' and previous['symptom'] == 'discovery':
             facts['print_queue'] = queue_status(previous['dependency'])
         if previous['symptom'] == 'failed_service' and re.fullmatch(
@@ -199,6 +240,8 @@ class Incidents:
             report['findings'].append(dict(kind='failed_service', summary='The user service is still failed.'))
         elif facts.get('network') == 'links_down':
             report['findings'].append(dict(kind='links_down', summary='All observed network links are down.'))
+        if facts.get('ufw_outbound'):
+            report['findings'].append(dict(kind='firewall', summary=BLOCK_NOTE))
         before = previous['evidence']
         changes = {k: before[k] for k in facts if k in before and facts[k] != before[k]}
         report.update(incident_id=previous['incident_id'], recheck_of=identifier, previous_values=changes)
