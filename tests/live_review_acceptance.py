@@ -29,10 +29,11 @@ def main():
         if 'fixture-private' in json.dumps(payload):
             raise RuntimeError('Synthetic private value reached export')
         queue.configure(True)
-        # Simulate missing provider locally, then move the isolated queue clock past cooldown.
-        failed = queue.run(CodexReviewer(executable=str(Path(tmp) / 'absent')))
-        if failed[0].get('error') != 'provider_unavailable' or queue.claim() is not None:
+        # Run the signed-in provider in a private network namespace, then move the isolated queue clock past cooldown.
+        failed = queue.run(CodexReviewer(timeout=12, offline=True))
+        if failed[0].get('error') not in ('timed_out', 'provider_failed') or queue.claim() is not None:
             raise RuntimeError('Provider failure or cooldown not recorded')
+        print('Offline retry held:', failed[0]['error'], flush=True)
         future = datetime.now(timezone.utc) + timedelta(minutes=6)
         with patch('koios_sentinel.review.utcnow', return_value=future.isoformat()), patch('koios_sentinel.review.datetime', wraps=datetime) as clock:
             clock.now.return_value = future

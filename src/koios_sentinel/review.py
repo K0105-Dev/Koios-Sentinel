@@ -120,27 +120,46 @@ def codex_arguments(executable, directory):
     return args + ['-']
 
 
+def isolated_command(executable, directory, offline=False):
+    """Expose just the CLI, its file login, system runtime and disposable workspace."""
+    auth = Path(os.environ.get('CODEX_HOME') or Path.home() / '.codex') / 'auth.json'
+    if not auth.is_file() or auth.is_symlink():
+        raise ReviewError('sign_in_required')
+    args = ['/usr/bin/bwrap', '--unshare-all', '--die-with-parent', '--new-session']
+    if not offline:
+        args.append('--share-net')
+    args.extend(['--ro-bind', '/usr', '/usr', '--symlink', 'usr/bin', '/bin',
+                 '--symlink', 'usr/lib', '/lib', '--symlink', 'usr/lib64', '/lib64',
+                 '--dev', '/dev', '--proc', '/proc', '--tmpfs', '/tmp',
+                 '--dir', '/home/review/.codex', '--ro-bind', str(auth), '/home/review/.codex/auth.json',
+                 '--ro-bind', str(Path(executable).resolve()), '/codex',
+                 '--bind', str(directory), '/work', '--chdir', '/work',
+                 '--clearenv', '--setenv', 'HOME', '/home/review', '--setenv', 'PATH', '/usr/bin:/bin',
+                 '--setenv', 'LANG', 'C.UTF-8'])
+    for path in ('/etc/ssl/certs', '/etc/resolv.conf', '/etc/hosts', '/etc/nsswitch.conf'):
+        args.extend(['--ro-bind-try', path, path])
+    return args + codex_arguments('/codex', Path('/work'))
+
+
 class CodexReviewer:
-    def __init__(self, timeout=180, executable=None):
+    def __init__(self, timeout=180, offline=False):
         if not 1 <= timeout <= 900:
             raise ValueError('Review timeout must be between 1 and 900 seconds')
         self.timeout = timeout
-        self.executable = executable
+        self.offline = offline
 
     def review(self, payload):
-        executable = self.executable or codex_executable()
+        executable = codex_executable()
         # Keep the invocation outside the project and the private raw-report store.
         with tempfile.TemporaryDirectory(prefix='koios-review-') as temp:
             directory = Path(temp)
             (directory / 'schema.json').write_text(json.dumps(RESPONSE_SCHEMA))
             prompt = PROMPT + '\nREPORT:\n' + json.dumps(payload, allow_nan=False)
-            inherited = ('PATH', 'HOME', 'USER', 'LOGNAME', 'LANG', 'LC_ALL', 'CODEX_HOME',
-                         'XDG_CONFIG_HOME', 'XDG_DATA_HOME', 'XDG_STATE_HOME', 'XDG_RUNTIME_DIR',
-                         'DBUS_SESSION_BUS_ADDRESS', 'SSL_CERT_FILE', 'SSL_CERT_DIR')
-            env = {key: os.environ[key] for key in inherited if key in os.environ}
+            env = {'PATH': '/usr/bin:/bin', 'LANG': 'C.UTF-8'}
             with tempfile.TemporaryFile() as errors:
                 try:
-                    process = subprocess.Popen(codex_arguments(executable, directory),
+                    argv = isolated_command(executable, directory, self.offline)
+                    process = subprocess.Popen(argv,
                         stdin=subprocess.PIPE, stdout=subprocess.DEVNULL, stderr=errors,
                         cwd=directory, env=env, start_new_session=True)
                     try:
@@ -160,7 +179,8 @@ class CodexReviewer:
                         raise ReviewError('sign_in_required')
                     raise ReviewError('provider_failed')
             try:
-                with (directory / 'response.json').open('rb') as response:
+                with open(directory / 'response.json', 'rb', opener=lambda path, flags:
+                          os.open(path, flags | os.O_NOFOLLOW | os.O_NONBLOCK)) as response:
                     data = response.read(65537)
             except OSError as exc:
                 raise ReviewError('invalid_response') from exc

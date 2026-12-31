@@ -9,7 +9,7 @@ from unittest.mock import patch
 import uuid
 
 from koios_sentinel.review import (CodexReviewer, ReviewError, ReviewQueue,
-                                   decode_response, validate_response)
+                                   codex_arguments, decode_response, validate_response)
 from koios_sentinel.store import Store
 
 
@@ -178,10 +178,12 @@ class ReviewTests(unittest.TestCase):
         path = self.root / 'codex'
         path.write_text('#!/usr/bin/env python3\n' + body)
         path.chmod(0o700)
-        return str(path)
+        self.enterContext(patch('koios_sentinel.review.codex_executable', return_value=str(path)))
+        self.enterContext(patch('koios_sentinel.review.isolated_command',
+                                side_effect=lambda exe, folder, offline: codex_arguments(exe, folder)))
 
     def test_codex_process_receives_only_redacted_evidence_and_safe_flags(self):
-        executable = self.fake_codex('''import json, os, pathlib, sys
+        self.fake_codex('''import json, os, pathlib, sys
 args = sys.argv[1:]
 assert '--ignore-user-config' in args and '--ephemeral' in args
 assert args[args.index('--sandbox') + 1] == 'read-only'
@@ -198,16 +200,24 @@ pathlib.Path(args[args.index('--output-last-message') + 1]).write_text(json.dump
 ''')
         self.queue.configure(True)
         with patch.dict(os.environ, {'OPENAI_API_KEY': 'test-not-real', 'CODEX_API_KEY': 'test-not-real'}):
-            outcome = self.queue.run(CodexReviewer(timeout=5, executable=executable))
+            outcome = self.queue.run(CodexReviewer(timeout=5))
         self.assertEqual(outcome[0]['state'], 'reviewed')
 
+    def test_missing_sandbox_does_not_run_directly(self):
+        with patch('koios_sentinel.review.codex_executable', return_value='/codex'), \
+                patch('koios_sentinel.review.isolated_command', side_effect=FileNotFoundError), \
+                patch('koios_sentinel.review.subprocess.Popen') as spawn:
+            with self.assertRaisesRegex(ReviewError, '^provider_unavailable$'):
+                CodexReviewer().review(self.queue.export(self.report['id'])['report'])
+            spawn.assert_not_called()
+
     def test_codex_failure_and_timeout_are_sanitized(self):
-        executable = self.fake_codex("import sys\nprint('usage limit: private-provider-data', file=sys.stderr)\nsys.exit(1)\n")
+        self.fake_codex("import sys\nprint('usage limit: private-provider-data', file=sys.stderr)\nsys.exit(1)\n")
         with self.assertRaisesRegex(ReviewError, '^usage_limit$'):
-            CodexReviewer(executable=executable).review(self.queue.export(self.report['id'])['report'])
-        executable = self.fake_codex('import time\ntime.sleep(10)\n')
+            CodexReviewer().review(self.queue.export(self.report['id'])['report'])
+        self.fake_codex('import time\ntime.sleep(10)\n')
         with self.assertRaisesRegex(ReviewError, '^timed_out$'):
-            CodexReviewer(timeout=1, executable=executable).review(self.queue.export(self.report['id'])['report'])
+            CodexReviewer(timeout=1).review(self.queue.export(self.report['id'])['report'])
 
 
 if __name__ == '__main__':

@@ -121,7 +121,19 @@ Browser tests use `/usr/bin/chromium`, or `CHROMIUM_PATH` if set, and a temporar
 
 Sentinel can use the official Codex CLI signed in with ChatGPT, without an API key. `codex login status` should report **Logged in using ChatGPT**. Reviews use your account's Codex allowance, not unlimited free API access. See the official [authentication guide](https://learn.chatgpt.com/docs/auth) and [non-interactive usage guide](https://learn.chatgpt.com/docs/non-interactive-mode).
 
-The local adapter was checked against Codex CLI 0.180.0. It starts a separate ephemeral review in a temporary directory, ignores user configuration, excludes project instruction files, disables shell/image/browser/app/plugin/agent tools, and requests a structured response. API-key environment variables are not inherited, and ChatGPT sign-in is required. Codex manages its own credentials; Sentinel never reads or copies the auth cache. Live model responses and runtime isolation still need an integration check before unattended rollout; feature/config checks and stub-process tests do not prove those properties on their own.
+The local adapter was checked against Codex CLI 0.180.0. It starts a separate ephemeral review in a temporary directory, ignores user configuration, excludes project instruction files, disables shell/image/browser/app/plugin/agent tools, and requests a structured response. API-key environment variables are not inherited, and ChatGPT sign-in is required. Codex manages its own credentials; Sentinel never reads or copies the auth cache. Linux reviews require Bubblewrap, user namespaces, a native Codex binary and
+a regular file login at `$CODEX_HOME/auth.json` (default `~/.codex/auth.json`).
+The reviewer gets a temporary home, a read-only login mount, system runtime
+and certificate files, resolver configuration and a disposable workspace.
+Online reviews share host networking. There is no unsandboxed fallback.
+If the CLI needs to renew credentials, sign in outside the sandbox and
+retry after cooldown. Keyring-only logins are unsupported.
+
+Run `.venv/bin/python tests/review_isolation_acceptance.py` to test isolation
+using a synthetic login. The separate `tests/live_review_acceptance.py`
+test uses the signed-in CLI offline, advances the temporary queue clock
+past cooldown and sends one synthetic monthly report online using Codex
+allowance. It never enables the host queue.
 
 Inspect exactly what would leave the device, then opt in:
 

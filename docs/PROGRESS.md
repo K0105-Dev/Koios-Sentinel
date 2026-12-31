@@ -452,3 +452,15 @@ progress while an isolated fixture stayed unchanged, kept one report and
 recorded a clean SIGTERM exit. Tests simulated overdue intervals, deduplication
 and emergency stop. 154 Python and 17 browser tests passed. No persistent
 watcher was started.
+
+## Isolated Codex outage recovery
+
+The Linux subscription adapter now requires Bubblewrap and binds the file
+login read-only. The standalone isolation check verified a private network
+namespace offline, shared networking online, a read-only synthetic login
+and exclusion of the fixture database, desktop bus and user configuration.
+The real signed-in CLI timed out offline. After advancing the isolated
+queue clock, the online retry returned a validated synthetic monthly review
+with unknown risk, local inspection suggested and one alert. The installed
+adapter passed the isolation check. 155 Python tests passed. Live report
+review remains disabled. Token renewal inside the sandbox is unverified.
