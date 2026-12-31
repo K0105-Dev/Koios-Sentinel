@@ -599,3 +599,13 @@ and a later run succeeded. Real ClamAV scanned one harmless file in a
 temporary state directory. All 185 Python tests and Linux offline bundle
 acceptance passed. Installed the changes and verified control persistence
 in a separate temporary store. The pilot stop setting was left unchanged.
+
+### Linux dashboard stop and maintenance
+
+The authenticated dashboard uses the same controls as the tray. Releasing
+a pause checks its identifier inside the write transaction so stale tabs
+cannot clear a newer stop. Tests verified cancellation of approvals, independent
+maintenance state and dismissal of the confirmation dialog. All 186 Python
+and 23 browser tests passed. Rebuilt both packages and passed Linux offline
+installation, ZIP viewer and host-built worker acceptance. Installed locally
+and confirmed unauthenticated control requests return 401.

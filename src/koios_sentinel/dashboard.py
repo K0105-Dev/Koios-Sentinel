@@ -8,7 +8,7 @@ from threading import Lock
 from urllib.parse import parse_qsl, unquote, urlsplit
 
 from .alerts import Alerts
-from .policy import Policy
+from .policy import CONTROLS, Policy
 from .review import ReviewQueue
 from .store import redacted
 
@@ -89,11 +89,14 @@ class Handler(BaseHTTPRequestHandler):
                 return
             store = self.server.store
             if path == '/api/status':
+                flags = self.server.policy.control_snapshot()
+                epochs = {key: flags.get(key + '_epoch', 'legacy') for key in ('emergency_stop', 'maintenance_mode')
+                          if flags.get(key)} if self.server.defender_state is None else None
                 self.send_body(200, {'mode': 'observation', 'defender_controls': self.server.defender_state is not None,
                     'diagnostics_available': self.server.defender_state is None,
                     'emergency_stop': ((self.server.defender_state / 'stopped').exists()
-                        if self.server.defender_state is not None else store.setting('emergency_stop', False)),
-                    'maintenance_mode': store.setting('maintenance_mode', False),
+                        if self.server.defender_state is not None else flags.get('emergency_stop', False)),
+                    'maintenance_mode': flags.get('maintenance_mode', False), 'pause_ids': epochs,
                     'cloud_review_enabled': self.server.reviews.status()['enabled'],
                     'review_provider': self.server.reviews.status()['provider']})
             elif path == '/api/reports':
@@ -154,7 +157,8 @@ class Handler(BaseHTTPRequestHandler):
         diagnose = path in ('/api/diagnose', '/api/recheck') and self.server.defender_state is None
         preview = path in ('/api/update-preview', '/api/definition-preview') and self.server.defender_state is None
         control = path == '/api/defender-control' and self.server.defender_state is not None
-        if not control and not diagnose and not preview and not path.startswith('/api/alerts/'):
+        linux_control = path == '/api/observation-control' and self.server.defender_state is None
+        if not linux_control and not control and not diagnose and not preview and not path.startswith('/api/alerts/'):
             self.send_body(405, {'error': 'No host-changing endpoint is available'})
             return
         if self.headers.get('Content-Type') != 'application/json' or self.headers.get('Transfer-Encoding'):
@@ -167,6 +171,20 @@ class Handler(BaseHTTPRequestHandler):
                 return
             self.connection.settimeout(5)
             body = json.loads(self.rfile.read(length))
+            if linux_control:
+                if (not isinstance(body, dict) or not isinstance(body.get('action'), str)
+                        or body['action'] not in CONTROLS):
+                    raise ValueError('Choose an observation control')
+                name, enabled = CONTROLS[body['action']]
+                if enabled:
+                    if set(body) != {'action'}:
+                        raise ValueError('Unexpected pause parameters')
+                elif (set(body) != {'action', 'pause_id'} or not isinstance(body['pause_id'], str)
+                      or not body['pause_id']):
+                    raise ValueError('Refresh before resuming.')
+                self.server.policy.control(name, enabled, expected_epoch=body.get('pause_id'))
+                self.send_body(200, {'control': name, 'enabled': enabled})
+                return
             if control:
                 if not isinstance(body, dict) or set(body) != {'action'} or body['action'] not in ('stop', 'resume'):
                     raise ValueError('Choose stop or resume')

@@ -12,6 +12,9 @@ import uuid
 from .scanner import utcnow
 
 
+CONTROLS = {'stop': ('emergency_stop', True), 'resume': ('emergency_stop', False),
+            'maintenance_on': ('maintenance_mode', True), 'maintenance_off': ('maintenance_mode', False)}
+
 OBSERVE = frozenset({'scan', 'inventory', 'diagnose', 'health_check'})
 ROUTINE = frozenset({'reconnect_idle_client', 'install_update'})
 RESTRICTED = frozenset({'quarantine', 'restore', 'refresh_definitions', 'restart_app'})
@@ -191,29 +194,37 @@ class Policy:
             self._audit(db, 'action_' + state, request_id)
         return self.get(request_id)
 
+    def control_snapshot(self):
+        """Read flags and pause identifiers in one SQLite snapshot."""
+        with self.store.connect() as db:
+            rows = dict(db.execute("""SELECT key, value FROM settings WHERE key IN
+                ('emergency_stop','maintenance_mode','emergency_stop_epoch','maintenance_mode_epoch')"""))
+        return {key: json.loads(value) for key, value in rows.items()}
+
     def scan_controls(self):
         """Keep a stop effective for an existing run even after a quick resume."""
         controls = ('emergency_stop', 'maintenance_mode')
-        def snapshot():
-            with self.store.connect() as db:
-                return dict(db.execute("""SELECT key, value FROM settings WHERE key IN
-                    ('emergency_stop','maintenance_mode','emergency_stop_epoch','maintenance_mode_epoch')"""))
-        initial = snapshot()
+        initial = self.control_snapshot()
         def reason():
-            current = snapshot()
+            current = self.control_snapshot()
             for key in controls:
                 epoch = key + '_epoch'
-                if (initial.get(key) == 'true' or current.get(key) == 'true'
+                if (initial.get(key) or current.get(key)
                         or initial.get(epoch) != current.get(epoch)):
                     return key
             return None
         return reason
 
-    def control(self, name, enabled):
+    def control(self, name, enabled, *, expected_epoch=None):
         if name not in ('emergency_stop', 'maintenance_mode') or type(enabled) is not bool:
             raise ValueError('Unsupported control')
         with self.store.connect() as db:
             db.execute('BEGIN IMMEDIATE')
+            if expected_epoch is not None:
+                rows = dict(db.execute('SELECT key, value FROM settings WHERE key IN (?, ?)', (name, name + '_epoch')))
+                epoch = json.loads(rows.get(name + '_epoch', '"legacy"'))
+                if enabled or rows.get(name) != 'true' or epoch != expected_epoch:
+                    raise ValueError('Pause state changed. Refresh before resuming.')
             db.execute('INSERT OR REPLACE INTO settings VALUES (?, ?)', (name, json.dumps(enabled)))
             if enabled:
                 db.execute('INSERT OR REPLACE INTO settings VALUES (?, ?)',

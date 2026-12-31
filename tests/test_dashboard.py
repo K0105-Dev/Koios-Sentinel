@@ -167,6 +167,36 @@ class DashboardTests(unittest.TestCase):
         self.store.set_setting('emergency_stop', True)
         self.assertEqual(recheck()[0], 409)
 
+    def test_linux_controls_reject_stale_resume_and_cancel_approvals(self):
+        from koios_sentinel.policy import Action
+        def post(action, auth=True, **extra):
+            return self.request('/api/observation-control', method='POST', auth=auth,
+                headers={'Content-Type':'application/json'},
+                data=json.dumps(dict(action=action) | extra).encode())[0]
+        def status():
+            return json.loads(self.request('/api/status')[1])
+        policy = self.server.policy
+        request = policy.request(Action('install_update', 'fixture', {}, 'test'))
+        policy.decide(request['id'], request['fingerprint'], True)
+        self.assertEqual(post('stop', False), 401)
+        self.assertEqual(post('approve'), 400)
+        self.assertEqual(post('stop', path='fixture'), 400)
+        self.assertEqual(post('maintenance_on'), 200)
+        self.assertEqual(post('stop'), 200)
+        self.assertEqual(policy.get(request['id'])['state'], 'cancelled')
+        old = status()['pause_ids']
+        policy.control('emergency_stop', True)
+        self.assertEqual(post('resume'), 400)
+        self.assertEqual(post('resume', pause_id=old['emergency_stop']), 400)
+        self.assertTrue(status()['emergency_stop'])
+        self.assertEqual(post('resume', pause_id=status()['pause_ids']['emergency_stop']), 200)
+        self.assertTrue(status()['maintenance_mode'])
+        self.assertEqual(post('maintenance_off', pause_id=old['maintenance_mode']), 200)
+        self.assertEqual(status()['pause_ids'], {})
+        self.assertEqual(policy.get(request['id'])['state'], 'cancelled')
+        self.server.defender_state = self.store.directory
+        self.assertEqual(post('stop'), 405)
+
     def test_defender_controls_only_in_windows_viewer(self):
         from unittest.mock import patch
         def post(action, auth=True, **extra):

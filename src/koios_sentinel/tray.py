@@ -7,8 +7,7 @@ import sys
 from threading import Thread
 import webbrowser
 
-CONTROLS = {'stop': ('emergency_stop', True), 'resume': ('emergency_stop', False),
-            'maintenance_on': ('maintenance_mode', True), 'maintenance_off': ('maintenance_mode', False)}
+from .policy import CONTROLS
 
 
 def dispatch(server, action):

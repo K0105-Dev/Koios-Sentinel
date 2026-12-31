@@ -336,3 +336,30 @@ test('Windows scan stop is immediate and resume requires confirmation', async ({
   await expect(panel.getByText('Emergency stop')).toBeVisible();
   expect(actions).toEqual(['stop', 'resume']);
 });
+
+test('Linux stop cancels work independently of maintenance and rejects a stale resume', async ({page}) => {
+  await page.goto('/#token=fixture-session');
+  const controls = page.getByRole('region', {name:'Observation controls'});
+  await controls.getByText('Emergency stop', {exact:true}).click();
+  const clear = controls.getByText('Clear emergency stop');
+  await expect(clear).toBeVisible();
+  const response = await page.request.post('/api/observation-control', {
+    headers:{Authorization:'Bearer fixture-session'}, data:{action:'stop'}
+  });
+  expect(response.ok()).toBeTruthy();
+  page.once('dialog', dialog => dialog.accept());
+  await clear.click();
+  await expect(controls.getByRole('alert')).toContainText('Pause state changed');
+  await page.reload();
+  page.once('dialog', dialog => dialog.dismiss());
+  await clear.click();
+  await expect(clear).toBeVisible();
+  page.once('dialog', dialog => dialog.accept());
+  await clear.click();
+  await expect(controls.getByText('Emergency stop', {exact:true})).toBeVisible();
+  await expect(controls.getByText('End maintenance mode')).toBeVisible();
+  page.once('dialog', dialog => dialog.accept());
+  await controls.getByText('End maintenance mode').click();
+  await controls.getByText('Start maintenance mode').click();
+  await expect(controls.getByText('End maintenance mode')).toBeVisible();
+});

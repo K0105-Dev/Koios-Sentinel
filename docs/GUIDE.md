@@ -292,7 +292,7 @@ systemctl --user daemon-reload
 systemctl --user enable --now koios-sentinel-desktop.service
 ```
 
-It follows the graphical session and is not installed automatically. The session must provide its display and DBus environment for browser/notification access. In service mode the private dashboard link is suppressed from the journal; View details opens it from a popup. Tray controls and a persistent launcher for routine dashboard access remain to be added. Stop the service with `systemctl --user disable --now koios-sentinel-desktop.service`.
+It follows the graphical session and is not installed automatically. The session must provide its display and DBus environment for browser/notification access. In service mode the private dashboard link is suppressed from the journal; View details opens it from a popup. The tray menu opens the dashboard and provides stop, resume and maintenance controls. Stop the service with `systemctl --user disable --now koios-sentinel-desktop.service`.
 
 Tests include an optional native-client check on a separate DBus session, requiring system PyGObject and `dbus-run-session`:
 
@@ -703,6 +703,18 @@ check the retry limit, interruption during a scan, persistence of the stop
 flag, resume and report ingestion. On Windows this runs the packaged EXE.
 On Linux it builds the same entry point for the host. Neither run establishes
 real Defender coverage or verifies Task Scheduler on a second laptop.
+
+## Linux dashboard controls
+
+**Emergency stop** immediately records a stop request and cancels pending
+and approved action requests. Running scans halt at a safe check.
+**Start maintenance mode** pauses nonessential work while keeping alerts
+available. Both controls persist across restarts and work independently.
+
+Confirm **Clear emergency stop** or **End maintenance mode** to release
+the corresponding pause. If another stop occurred after the dashboard
+loaded, refresh and check the latest state. Clearing a stop does not
+restore cancelled approvals. Changes appear in the activity log.
 
 ## Windows emergency stop
 

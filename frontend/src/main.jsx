@@ -91,6 +91,41 @@ function IncidentEvidence({report, disabled, onReport}) {
   </section>;
 }
 
+function ObservationControls({status, refresh}) {
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+  const {emergency_stop:stopped, maintenance_mode:maintenance, pause_ids:ids} = status;
+  async function change(action, key) {
+    if (key) {
+      const question = key === 'emergency_stop' ?
+        'Clear emergency stop? Cancelled approvals stay cancelled.' :
+        'End maintenance mode and allow nonessential work again?';
+      if (!window.confirm(question)) return;
+    }
+    setBusy(true);
+    setError('');
+    try {
+      const body = key ? {action, pause_id:ids[key]} : {action};
+      await api('observation-control', {method:'POST', body:JSON.stringify(body)});
+      await refresh();
+    } catch (e) { setError(e.message); }
+    finally { setBusy(false); }
+  }
+  return <section className="observation-controls" aria-label="Observation controls">
+    <div className="record-controls">
+      {stopped ?
+        <button disabled={busy} onClick={() => change('resume','emergency_stop')}>Clear emergency stop</button> :
+        <button className="stop-button" disabled={busy} onClick={() => change('stop')}>Emergency stop</button>}
+      {maintenance ?
+        <button disabled={busy} onClick={() => change('maintenance_off','maintenance_mode')}>End maintenance mode</button> :
+        <button disabled={busy} onClick={() => change('maintenance_on')}>Start maintenance mode</button>}
+    </div>
+    <small>{stopped ? 'Cancelled approvals stay cancelled.' : 'Emergency stop cancels pending and approved requests.'}
+      {' '}{maintenance ? 'Maintenance is active.' : 'Maintenance pauses nonessential work and keeps alerts available.'}</small>
+    {error && <p role="alert">{error}</p>}
+  </section>;
+}
+
 function DefenderControls({stopped, refresh}) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
@@ -162,6 +197,7 @@ function App() {
       <header><div><p className="eyebrow">DEVICE SECURITY / OVERVIEW</p><h1>{tab === 'scans' ? 'Know what was checked.' : tab === 'reviews' ? 'Evidence before action.' : tab === 'pilot' ? 'Daily scan coverage' : 'A record of every decision.'}</h1><p className="subtitle">{tab === 'scans' ? 'Coverage, findings, and uncertainty — in one place.' : 'Observation mode keeps changes under your control.'}</p></div><button className="refresh" onClick={refresh} disabled={loading}>{loading ? 'Refreshing…' : 'Refresh'}</button></header>
       {error && <div role="alert" className="error">{error}{data && ' · Displaying previously loaded data.'}</div>}
       {(data?.status.emergency_stop || data?.status.maintenance_mode) && <div className="notice">{data.status.emergency_stop ? 'Emergency stop is active.' : 'Maintenance mode is active.'} New scans are paused. Existing reports remain available.</div>}
+      {data?.status.pause_ids && <ObservationControls status={data.status} refresh={refresh}/>}
       {data?.status.defender_controls && <DefenderControls stopped={data.status.emergency_stop} refresh={refresh}/>}
       <section className="metrics" aria-label="Overview">
         <div><span>OPERATING MODE</span><strong>Observation</strong><small>No automated changes</small></div>

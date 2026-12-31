@@ -12,3 +12,4 @@
 .pilot-attempt p {margin:5px 0}
 .pilot-attempt small {display:block;margin:4px 0}
 nav {flex-wrap:wrap}
+.observation-controls{margin:0 0 22px}.observation-controls .record-controls{margin:12px 0 6px}.observation-controls .stop-button{color:#962f22;border-color:#cc9489;background:#fff8f6}.observation-controls .stop-button:hover{background:#fbe6df}
