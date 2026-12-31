@@ -19,7 +19,7 @@ with zipfile.ZipFile(archive, 'w', zipfile.ZIP_DEFLATED) as bundle:
     bundle.write(Path(__file__).with_name('dashboard.py'), 'dashboard.py')
     bundle.write(Path(__file__).with_name('popup.py'), 'popup.py')
     source = repo / 'src/koios_sentinel'
-    for name in ('__init__', 'alerts', 'dashboard', 'defender', 'policy', 'review', 'scanner', 'store'):
+    for name in ('__init__', 'alerts', 'dashboard', 'defender', 'devices', 'policy', 'review', 'scanner', 'store'):
         bundle.write(source / (name + '.py'), 'koios_sentinel/' + name + '.py')
     for file in (source / 'web').rglob('*'):
         if file.is_file():

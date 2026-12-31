@@ -8,6 +8,7 @@ from threading import Lock
 from urllib.parse import parse_qsl, unquote, urlsplit
 
 from .alerts import Alerts
+from .devices import devices, snapshot, unique_fields
 from .policy import CONTROLS, Policy
 from .review import ReviewQueue
 from .store import redacted
@@ -99,6 +100,8 @@ class Handler(BaseHTTPRequestHandler):
                     'maintenance_mode': flags.get('maintenance_mode', False), 'pause_ids': epochs,
                     'cloud_review_enabled': self.server.reviews.status()['enabled'],
                     'review_provider': self.server.reviews.status()['provider']})
+            elif path == '/api/devices':
+                self.send_body(200, devices(store))
             elif path == '/api/reports':
                 self.send_body(200, [redacted(r) for r in store.reports(100)])
             elif path.startswith('/api/reports/'):
@@ -158,7 +161,8 @@ class Handler(BaseHTTPRequestHandler):
         preview = path in ('/api/update-preview', '/api/definition-preview') and self.server.defender_state is None
         control = path == '/api/defender-control' and self.server.defender_state is not None
         linux_control = path == '/api/observation-control' and self.server.defender_state is None
-        if not linux_control and not control and not diagnose and not preview and not path.startswith('/api/alerts/'):
+        device = path in ('/api/devices/export', '/api/devices/import', '/api/devices/forget')
+        if not device and not linux_control and not control and not diagnose and not preview and not path.startswith('/api/alerts/'):
             self.send_body(405, {'error': 'No host-changing endpoint is available'})
             return
         if self.headers.get('Content-Type') != 'application/json' or self.headers.get('Transfer-Encoding'):
@@ -170,7 +174,20 @@ class Handler(BaseHTTPRequestHandler):
                 self.send_body(413, {'error': 'Request size must be between 1 and 1024 bytes'})
                 return
             self.connection.settimeout(5)
-            body = json.loads(self.rfile.read(length))
+            body = json.loads(self.rfile.read(length), object_pairs_hook=unique_fields)
+            if device:
+                if path == '/api/devices/import':
+                    if not isinstance(body, dict):
+                        raise ValueError('Choose a Koios status file')
+                    result = devices(self.server.store, incoming=body)
+                elif not isinstance(body, dict) or set(body) != {'alias'} or not isinstance(body['alias'], str):
+                    raise ValueError('Choose a device alias')
+                elif path == '/api/devices/export':
+                    result = snapshot(self.server.store, body['alias'], self.server.defender_state)
+                else:
+                    result = devices(self.server.store, forget=body['alias'])
+                self.send_body(200, result)
+                return
             if linux_control:
                 if (not isinstance(body, dict) or not isinstance(body.get('action'), str)
                         or body['action'] not in CONTROLS):

@@ -68,6 +68,13 @@ with DashboardServer(store, 0, defender_state=state) as server:
         assert not get('status')['emergency_stop']
         (state / 'stopped').touch()
         assert get('status')['emergency_stop']
+        request = Request(server.origin + '/api/devices/export', data=json.dumps({'alias':'Desk-2'}).encode(),
+                          headers={'Authorization':'Bearer ' + server.token, 'Content-Type':'application/json'})
+        checkin = json.load(urlopen(request, timeout=5))
+        assert checkin['emergency_stop'] and checkin['outstanding'] == 3
+        assert checkin['scan_status'] in ('failed', 'incomplete')
+        assert 'private-client' not in json.dumps(checkin)
+        assert get('devices') == []
         assert urlopen(server.origin, timeout=5).status == 200
     finally:
         server.shutdown()

@@ -363,3 +363,31 @@ test('Linux stop cancels work independently of maintenance and rejects a stale r
   await controls.getByText('Start maintenance mode').click();
   await expect(controls.getByText('End maintenance mode')).toBeVisible();
 });
+
+test('offline device exchange exports minimal status and keeps remote controls unavailable', async ({page}) => {
+  await page.goto('/#token=fixture-session');
+  const open = () => page.getByRole('button',{name:'Devices',exact:true}).click();
+  await open();
+  await expect(page.getByRole('button',{name:'Emergency stop'})).toHaveCount(0);
+  await page.getByLabel('Export alias').fill('Desk-1');
+  const wait = page.waitForEvent('download');
+  await page.getByText('Download status').click();
+  const download = await wait;
+  const file = await download.path();
+  const fs = await import('node:fs/promises');
+  const raw = await fs.readFile(file,'utf8');
+  expect(raw).not.toContain('private-client');
+  const data = JSON.parse(raw);
+  expect(data.maintenance_mode).toBe(true);
+  const input = page.getByLabel('Import status file');
+  await input.setInputFiles({name:'invalid.json', mimeType:'application/json',buffer:Buffer.from(JSON.stringify({...data,action:'resume'}))});
+  await expect(page.getByRole('alert')).toContainText('Choose a Koios status file');
+  await input.setInputFiles(file);
+  await expect(page.getByRole('table',{name:'Device check-ins'})).toContainText('Desk-1');
+  await page.reload();
+  await open();
+  await expect(page.getByText('Desk-1')).toBeVisible();
+  page.once('dialog',dialog=>dialog.accept());
+  await page.getByRole('button',{name:'Forget'}).click();
+  await expect(page.getByText(/No check-ins yet/)).toBeVisible();
+});

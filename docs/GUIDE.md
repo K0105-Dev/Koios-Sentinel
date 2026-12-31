@@ -728,3 +728,23 @@ The worker holds an exclusive handle to `state/worker.lock` during a scan.
 Overlapping scans and early resume attempts are refused. The file remains
 after exit and does not need removal. The dashboard logs successful
 control requests in the activity log.
+
+## Offline device check-ins
+
+Open **Devices** on the sending laptop. Choose a unique alias such as
+`Laptop-1` and select **Download status**. Transfer the JSON file privately
+and choose **Import status file** on the receiving dashboard. Nothing is
+sent automatically. Each device retains its own approvals and controls.
+
+The file contains the alias, schema version, creation time, stop and
+maintenance flags, outstanding review count, and latest antivirus scan
+start time and status. It omits report IDs, paths, hostnames, findings
+and review text. Avoid personal details in the alias. Files are unsigned
+and unencrypted. Only import files from a trusted source.
+
+The last check-in shows when the file was created. It cannot establish
+current connectivity or safety. Snapshots over 24 hours old are marked
+and those older than 30 days expire when the view is accessed. A newer
+file replaces the previous snapshot for the same case-insensitive alias.
+Up to 32 aliases are stored locally. **Forget** removes the imported copy
+without affecting the original file or the sending device.

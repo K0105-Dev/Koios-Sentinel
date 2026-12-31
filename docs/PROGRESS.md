@@ -609,3 +609,14 @@ maintenance state and dismissal of the confirmation dialog. All 186 Python
 and 23 browser tests passed. Rebuilt both packages and passed Linux offline
 installation, ZIP viewer and host-built worker acceptance. Installed locally
 and confirmed unauthenticated control requests return 401.
+
+### Offline device dashboard
+
+Added optional status export and import with manual aliases, timestamps,
+pause flags, antivirus status and review counts. Imported files are
+unverified observations with no control or approval capability. Tested
+exchange between isolated stores, rejection of extra fields and stale
+updates, browser download, import, persistence and removal. 189 Python
+and 24 browser tests passed. Both archives rebuilt. The Windows ZIP viewer
+exported fixture status on Linux and Linux offline acceptance passed.
+Installed the dashboard locally. Physical second-device validation remains.
