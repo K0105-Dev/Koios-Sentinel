@@ -93,7 +93,7 @@ class Jobs:
         self.store, self.scanner = store, scanner
         self.power, self.resources, self.mounts, self.clock = power, resources, mounts, clock
         self.cancel_requested = False
-        Policy(store)
+        self.policy = Policy(store)
         with store.connect() as db:
             db.executescript('''
                 CREATE TABLE IF NOT EXISTS scheduled_jobs (
@@ -139,13 +139,12 @@ class Jobs:
             row['reports'] = json.loads(row['reports'])
         return {'jobs': rows, 'runs': runs}
 
-    def gate(self):
+    def gate(self, controls):
         if self.cancel_requested:
             return 'worker_stopping'
-        if self.store.setting('emergency_stop', False):
-            return 'emergency_stop'
-        if self.store.setting('maintenance_mode', False):
-            return 'maintenance_mode'
+        reason = controls()
+        if reason:
+            return reason
         with self.store.connect() as db:
             row = db.execute("SELECT enabled FROM scheduled_jobs WHERE name='weekly_scan'").fetchone()
         if not row or not row[0]:
@@ -185,7 +184,8 @@ class Jobs:
         job = status[0]
         if job['next_due'] > self.clock():
             return {'state': 'not_due', 'next_due': job['next_due']}
-        reason = self.gate()
+        controls = self.policy.scan_controls()
+        reason = self.gate(controls)
         if reason:
             return self._defer(reason)
         try:
@@ -197,11 +197,11 @@ class Jobs:
         exclusions = sorted(set(exclusions + [str(self.store.directory.resolve())]))
         try:
             with exclusive(self.store.directory / 'scan.lock'):
-                return self._scan(job, exclusions)
+                return self._scan(job, exclusions, controls)
         except BlockingIOError:
             return self._defer('scan_active')
 
-    def _scan(self, job, exclusions):
+    def _scan(self, job, exclusions, controls):
         run_id, reports = str(uuid.uuid4()), []
         with self.store.connect() as db:
             db.execute("INSERT INTO job_runs VALUES (?, 'weekly_scan', ?, NULL, 'running', NULL, '[]')", (run_id, self.clock()))
@@ -212,7 +212,7 @@ class Jobs:
             if not force and time.monotonic() < next_check:
                 return None
             next_check = time.monotonic() + 1
-            reason = self.gate()
+            reason = self.gate(controls)
             if reason:
                 return reason
             try:

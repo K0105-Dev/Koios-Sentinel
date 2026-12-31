@@ -38,6 +38,17 @@ class JobsTests(unittest.TestCase):
                 'signature': {'version': None, 'age_hours': None, 'stale': None},
                 'findings': [], 'skipped': [], 'errors': []}
 
+    def test_weekly_job_remembers_quick_pause_across_retry_boundary(self):
+        def fail_after_resume(scopes, **kwargs):
+            self.jobs.policy.control('maintenance_mode', True)
+            self.jobs.policy.control('maintenance_mode', False)
+            return dict(self.fake_scan(scopes, **kwargs), status='failed')
+        self.jobs.scanner = fail_after_resume
+        self.assertEqual(self.jobs.run(), {'state':'deferred', 'reason':'maintenance_mode'})
+        self.assertEqual(len(self.calls), 1)
+        self.jobs.scanner = self.fake_scan
+        self.assertEqual(self.jobs.run()['state'], 'completed')
+
     def test_battery_and_missing_sensors_keep_original_due_date(self):
         due = self.jobs.status()['jobs'][0]['next_due']
         for power, reason in [('battery', 'battery'), ('unknown', 'power_evidence_unavailable')]:
@@ -203,6 +214,12 @@ else:
             os.kill(int(ready.read_text()), 0)
 
     def test_cli_emergency_stop_interrupts_active_scan_and_preserves_state(self):
+        self.interrupt_cli(False)
+
+    def test_cli_quick_resume_still_interrupts_blocked_version_probe(self):
+        self.interrupt_cli(True)
+
+    def interrupt_cli(self, block_version):
         target = self.root / 'fixture'
         target.write_text('benign')
         ready = self.root / 'cli-ready'
@@ -210,13 +227,15 @@ else:
         executable.write_text("""#!/usr/bin/env python3
 import sys,time,os
 from pathlib import Path
-if '--version' in sys.argv:
+if '--version' in sys.argv and not Path(__file__).with_name('block-version').exists():
     print('ClamAV fixture')
 else:
     Path(__file__).with_name('cli-ready').write_text(str(os.getpid()))
     time.sleep(30)
 """)
         executable.chmod(0o700)
+        if block_version:
+            (self.root / 'block-version').touch()
         state = self.root / 'cli-state'
         command = [sys.executable, '-m', 'koios_sentinel', '--state-dir', str(state)]
         process = subprocess.Popen(command + ['scan', str(target), '--scanner', str(executable), '--retry'],
@@ -227,12 +246,16 @@ else:
                 time.sleep(0.05)
             self.assertTrue(ready.exists(), 'scanner did not start')
             subprocess.run(command + ['stop'], check=True, capture_output=True, text=True)
+            if block_version:
+                subprocess.run(command + ['resume'], check=True, capture_output=True, text=True)
             output, errors = process.communicate(timeout=5)
             self.assertEqual(process.returncode, 2, errors)
             report = json.loads(output)
             self.assertEqual(report['deferred_reason'], 'emergency_stop')
             self.assertEqual(report['files_scanned'], 0)
-            self.assertTrue(Store(state).setting('emergency_stop'))
+            self.assertEqual(Store(state).setting('emergency_stop'), not block_version)
+            if block_version:
+                self.assertIsNone(report['signature']['version'])
             self.assertEqual(len(Store(state).reports()), 1)
             with self.assertRaises(ProcessLookupError):
                 os.kill(int(ready.read_text()), 0)

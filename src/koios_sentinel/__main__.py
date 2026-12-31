@@ -360,7 +360,8 @@ def main(argv=None):
                 except BlockingIOError:
                     print('A scan is already running.', file=sys.stderr)
                     return 3
-                if store.setting('emergency_stop', False) or store.setting('maintenance_mode', False):
+                controls = policy.scan_controls()
+                if controls():
                     print('Scanning is paused by emergency stop or maintenance mode.', file=sys.stderr)
                     return 3
                 result = None
@@ -371,12 +372,9 @@ def main(argv=None):
                     if time.monotonic() < next_control_check:
                         return None
                     next_control_check = time.monotonic() + 1
-                    for control in ('emergency_stop', 'maintenance_mode'):
-                        if store.setting(control, False):
-                            return control
-                    return None
+                    return controls()
                 for attempt in range(2 if args.retry else 1):
-                    if store.setting('emergency_stop', False) or store.setting('maintenance_mode', False):
+                    if controls():
                         break
                     result = scan(args.folders, args.scanner, args.timeout, stop_reason=scan_stop_reason)
                     annotate(result, context)

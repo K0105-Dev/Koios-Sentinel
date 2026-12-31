@@ -60,7 +60,10 @@ systemctl --user disable --now koios-sentinel.timer
 
 Raw scan reports are kept out of the journal; inspect the database with `history` and `report`. Expected detection/failure exit codes do not mark the timer unit failed. Review reports to assess coverage; successful unit execution alone does not mean a clean scan.
 
-`stop` persists an emergency stop and blocks subsequent scans/retries. A currently running read-only scan may finish. `resume` allows observation again. No privileged action executor exists in this milestone.
+`stop` persists an emergency stop and blocks subsequent scans/retries. Linux scans check for pauses during file enumeration, the ClamAV version
+check and scanning. A quick `resume` allows future work while preserving the
+stop request for the existing run. A scan that finishes before its next
+check may still complete. No privileged action executor exists in this milestone.
 
 ## Privacy and retention
 

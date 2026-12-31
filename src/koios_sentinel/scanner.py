@@ -32,8 +32,8 @@ class ScanDeferred(Exception):
     """A read-only scan stopped at a safe point; no clean result is implied."""
 
 
-def run_scanner(argv, output, timeout, env, stop_reason):
-    with subprocess.Popen(argv, stdout=output, stderr=subprocess.STDOUT,
+def run_scanner(argv, output, timeout, env, stop_reason, stderr=subprocess.STDOUT):
+    with subprocess.Popen(argv, stdout=output, stderr=stderr,
                           env=env, start_new_session=True) as process:
         deadline = time.monotonic() + timeout
         try:
@@ -119,11 +119,13 @@ def scan(scopes, scanner='clamscan', timeout=3600, *, excluded_roots=(), stop_re
     try:
         files, report['skipped'] = inventory(scopes, excluded_roots, stop_reason)
         report['files_discovered'] = len(files)
-        version = subprocess.run([scanner, '--version'], capture_output=True, text=True,
-                                 timeout=min(timeout, 30), env=env, check=False)
-        if version.returncode != 0:
-            raise RuntimeError('Scanner version check failed: ' + version.stderr.strip())
-        report['signature'] = signature_info(version.stdout)
+        with tempfile.TemporaryFile() as version, tempfile.TemporaryFile() as errors:
+            code = run_scanner([scanner, '--version'], version, min(timeout, 30), env, stop_reason, errors)
+            if code != 0:
+                errors.seek(0)
+                raise RuntimeError('Scanner version check failed: ' + errors.read(4096).decode(errors='replace').strip())
+            version.seek(0)
+            report['signature'] = signature_info(version.read(4096).decode(errors='replace'))
         reason = stop_reason() if stop_reason else None
         if reason:
             raise ScanDeferred(reason)

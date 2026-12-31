@@ -588,3 +588,14 @@ the Linux host build of the worker, including stop across launches,
 resume, active scan cancellation and duplicate import. The PowerShell
 simulation passed. The Windows-specific exclusive handle and dashboard
 sharing violation check await the native workflow.
+
+### Linux stop and resume during scans
+
+Manual, daily and weekly scans now retain the stop or maintenance request
+for their current run across a rapid resume. The ClamAV version check uses
+the interruptible scanner process handler. A stalled version probe exited
+without retry after stop and resume. A weekly fixture deferred its retry
+and a later run succeeded. Real ClamAV scanned one harmless file in a
+temporary state directory. All 185 Python tests and Linux offline bundle
+acceptance passed. Installed the changes and verified control persistence
+in a separate temporary store. The pilot stop setting was left unchanged.

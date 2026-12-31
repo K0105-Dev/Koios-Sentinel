@@ -191,12 +191,33 @@ class Policy:
             self._audit(db, 'action_' + state, request_id)
         return self.get(request_id)
 
+    def scan_controls(self):
+        """Keep a stop effective for an existing run even after a quick resume."""
+        controls = ('emergency_stop', 'maintenance_mode')
+        def snapshot():
+            with self.store.connect() as db:
+                return dict(db.execute("""SELECT key, value FROM settings WHERE key IN
+                    ('emergency_stop','maintenance_mode','emergency_stop_epoch','maintenance_mode_epoch')"""))
+        initial = snapshot()
+        def reason():
+            current = snapshot()
+            for key in controls:
+                epoch = key + '_epoch'
+                if (initial.get(key) == 'true' or current.get(key) == 'true'
+                        or initial.get(epoch) != current.get(epoch)):
+                    return key
+            return None
+        return reason
+
     def control(self, name, enabled):
         if name not in ('emergency_stop', 'maintenance_mode') or type(enabled) is not bool:
             raise ValueError('Unsupported control')
         with self.store.connect() as db:
             db.execute('BEGIN IMMEDIATE')
             db.execute('INSERT OR REPLACE INTO settings VALUES (?, ?)', (name, json.dumps(enabled)))
+            if enabled:
+                db.execute('INSERT OR REPLACE INTO settings VALUES (?, ?)',
+                           (name + '_epoch', json.dumps(str(uuid.uuid4()))))
             if name == 'emergency_stop' and enabled:
                 db.execute("UPDATE action_requests SET state = 'cancelled', decided_at = ? WHERE state IN ('pending', 'approved')", (utcnow(),))
             self._audit(db, name, details={'enabled': enabled})
