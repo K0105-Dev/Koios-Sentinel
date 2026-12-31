@@ -17,7 +17,9 @@ with tempfile.TemporaryDirectory() as tmp:
     subprocess.run([sys.executable, '-I', '-S', '-c', """
 import sys
 sys.path.insert(0, '.')
-from dashboard import DashboardServer, Store, ingest
+from dashboard import DashboardServer, Store, ingest, deliver
+from unittest.mock import patch
+import subprocess
 from pathlib import Path
 import json
 from threading import Thread
@@ -39,6 +41,26 @@ with DashboardServer(store, 0, defender_state=state) as server:
         known = [r for r in reports if r["signature_age_hours"] is not None]
         assert len(known) == 1 and known[0]["signature_stale"] and 48 < known[0]["signature_age_hours"] < 50
         assert len(get('alerts')) == 1
+        with patch('dashboard.subprocess.run') as run, patch('dashboard.webbrowser.open', return_value=True) as browser:
+            run.return_value = subprocess.CompletedProcess([], 0, stdout=b'approve')
+            assert deliver(server)['state'] == 'failed'
+            assert get('alerts')[0]['last_error'] == 'invalid_popup_response'
+            with store.connect() as db:
+                db.execute("UPDATE alerts SET due_at = created_at")
+            run.return_value.stdout = b'snooze'
+            assert deliver(server)['state'] == 'snoozed'
+            assert deliver(server) is None
+            browser.assert_not_called()
+            with store.connect() as db:
+                db.execute("UPDATE alerts SET due_at = created_at")
+            run.return_value.stdout = b'details'
+            result = deliver(server)
+            assert result['state'] == 'viewed'
+            browser.assert_called_once_with(server.launch_url + '&report=' + result['report_id'])
+            payload = run.call_args.kwargs['input'].decode()
+            assert 'private-client' not in payload and server.token not in payload
+            assert 'exit code 2' in payload and 'scan error is possible' in payload
+            assert Path(run.call_args.args[0][-1]).is_file()
         assert 'private-client' not in json.dumps(reports)
         assert all(r['status'] != 'completed' for r in reports)
         assert get('jobs')['jobs'] == []

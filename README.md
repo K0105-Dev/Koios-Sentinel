@@ -465,8 +465,15 @@ run `python dashboard.py` with Python 3.14. Keep the console open while
 reviewing. It indexes local worker reports every 30 seconds, opens a private
 loopback session and displays alerts and pending reviews. The viewer needs
 the bundled koios_sentinel folder beside it. It does not upload reports or
-start cloud analysis. Windows popup delivery and native Service Control
-Manager integration remain pending.
+start cloud analysis.
+
+While the viewer is running, urgent Defender reports trigger a desktop
+popup after import. Install Python with Tcl/Tk support for these windows.
+View details opens the local report, Remind in 15 minutes snoozes the
+alert, and Dismiss acknowledges it. Closing the window or waiting 60 seconds
+keeps the alert visible in the dashboard. No popup action approves changes.
+If the window cannot open, the queue retries with backoff. Native Windows
+verification and Service Control Manager integration remain pending.
 
 ### Continuous Wazuh 4.x alerts
 

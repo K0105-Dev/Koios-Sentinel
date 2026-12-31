@@ -338,3 +338,16 @@ The dashboard flags definitions older than 48 hours at scan start. Missing
 timestamps preserve the previous unknown-age report format. Go tests, 127
 Python tests, 14 browser tests and the rebuilt Windows ZIP fixture acceptance
 test passed on Linux. Live Defender status and scans still need Windows validation.
+
+## Interactive Windows viewer alerts
+
+The Windows ZIP now includes an isolated Tk popup for urgent Defender
+reports while the viewer runs. It receives display text over stdin. The
+viewer retains the session token, validates the returned action and uses
+the durable alert queue. Report import continues while the popup is open.
+
+The ZIP acceptance test exercised invalid responses, snoozing and opening
+the matching report with a mocked browser. Running
+`xvfb-run -a .venv/bin/python tests/windows_popup_acceptance.py` exercised
+the three packaged buttons and closing the window on Linux. Windows desktop
+testing remains outstanding.
