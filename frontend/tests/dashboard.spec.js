@@ -187,3 +187,18 @@ test('Defender distinguishes stale, threshold and unknown signatures', async ({p
   await expect(rows.nth(1)).not.toContainText('Older than 48 hours');
   await expect(rows.nth(2)).toContainText('Age unknown');
 });
+
+test('daily pilot shows partial coverage, missing days and matching report', async ({page}) => {
+  await page.setViewportSize({width:390, height:844});
+  await page.goto('/#token=fixture-session');
+  await page.getByRole('button',{name:'Daily pilot'}).click();
+  const pilot = page.getByRole('region',{name:'Daily pilot evidence'});
+  await expect(pilot).toContainText('1 of 7 days with a usable scan');
+  await expect(pilot.getByText(/No daily report/)).toHaveCount(6);
+  await expect(pilot).toContainText('2 / 3 files checked');
+  await expect(pilot).toContainText('Service CPU 2.50s · Peak memory unknown');
+  await expect(pilot).not.toContainText('private-client');
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+  await pilot.getByRole('button',{name:'Open scan'}).click();
+  await expect(page.getByRole('region',{name:'Report details'})).toContainText('/fixture/downloads');
+});

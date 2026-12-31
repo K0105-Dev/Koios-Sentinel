@@ -6,3 +6,9 @@
 .records{min-width:0;margin-block:22px}.records td:first-child{max-width:320px;white-space:normal;overflow-wrap:anywhere}.record-controls{display:flex;align-items:center;gap:12px;flex-wrap:wrap;margin:16px 0;font-size:13px}.record-controls input,.record-controls select{max-width:100%;padding:10px 12px;border:1px solid #bfd1cb;border-radius:8px;background:white;color:#294941;font:inherit}.record-controls button:disabled{opacity:.45}
 
 .discovery{padding:20px 24px}.discovery summary{cursor:pointer;font-weight:650}.discovery p{line-height:1.55;color:#506660;font-size:14px}.discovery button:disabled{opacity:.5}
+
+.pilot-day {border-top:1px solid #dce6e6;padding:10px 0}
+.pilot-attempt {display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;padding:10px 0}
+.pilot-attempt p {margin:5px 0}
+.pilot-attempt small {display:block;margin:4px 0}
+nav {flex-wrap:wrap}

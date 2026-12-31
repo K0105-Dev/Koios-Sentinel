@@ -104,7 +104,11 @@ class Handler(BaseHTTPRequestHandler):
                             (report['incident_id'],))]
                 self.send_body(200 if report else 404, report or {'error': 'Report not found'})
             elif path == '/api/jobs':
-                self.send_body(200, self.server.jobs.status() if self.server.jobs else {'jobs': [], 'runs': []})
+                if self.server.jobs:
+                    from .pilot import pilot
+                    self.send_body(200, {**self.server.jobs.status(), 'pilot': pilot(store)})
+                else:
+                    self.send_body(200, {'jobs': [], 'runs': []})
             elif path == '/api/alerts':
                 self.send_body(200, self.server.alerts.items())
             elif path == '/api/holds':

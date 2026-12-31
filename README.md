@@ -43,6 +43,13 @@ systemctl --user enable --now koios-sentinel.timer
 systemctl --user list-timers koios-sentinel.timer
 ```
 
+Open **Daily pilot** in the Linux dashboard or run `koios-sentinel pilot`
+to review the last seven local dates. The final attempt must check at least
+one file without failing or deferring. Incomplete scans can count, so inspect
+coverage gaps separately. Retries stay with the starting day. Service CPU and
+peak memory are cumulative for the invocation. Missing dates can predate
+installation. The count never switches on automatic changes.
+
 The service's default state directory is fixed to match its writable sandbox path. The timer uses `Persistent=true`: when the user systemd manager starts again, one missed activation is caught up, with up to 15 minutes of random delay. This does not replay every missed day. User services normally start at login; boot-time operation without login requires a separately configured user manager. The timer does not prove the seven-day pilot has passed.
 
 ```sh

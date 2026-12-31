@@ -112,3 +112,27 @@ export function Health({readings}) {
       rows={apps.map(([name,r]) => [name, r.cpu_pct+'%', bytes(r.rss_bytes), bytes(r.read_bytes), bytes(r.write_bytes)])}/>
   </section>;
 }
+
+export function Pilot({pilot, inspect}) {
+  const days = Object.entries(pilot.days).reverse();
+  return <section className="panel" aria-label="Daily pilot evidence">
+    <div className="panel-heading"><h2>{pilot.observed_days} of 7 days with a usable scan</h2></div>
+    <p>Only daily service runs count. A partial scan counts if the final attempt checked files and was not deferred.
+      Retries stay with the day the run began.</p>
+    <p>These results do not verify missed-run catch-up or enable automatic changes.</p>
+    {days.map(([day, runs]) => <section className="pilot-day" key={day} aria-label={day}>
+      <h3><time dateTime={day}>{day}</time> · {!runs.length ? 'No daily report' :
+        pilot.without_usable_scan.includes(day) ? 'No usable scan' : 'Observed'}</h3>
+      {runs.map((attempts, index) => <div key={attempts[0].id}>
+        {attempts.map((a,i) => <div className="pilot-attempt" key={a.id}>
+          <div><strong>Run {index+1} · {i ? 'Retry' : 'First attempt'} · {a.deferred ? 'Deferred' : a.status}</strong>
+            <p>{a.checked} / {a.discovered} files checked · {a.gaps} gaps · {a.errors} errors · {a.findings} findings</p>
+            <small>Definitions {a.signature_age_hours == null ? 'of unknown age' : a.signature_age_hours + 'h old'} · {a.duration_seconds}s elapsed</small>
+            <small>Service CPU {a.usage?.cpu_usec == null ? 'unknown' : (a.usage.cpu_usec / 1e6).toFixed(2) + 's'} · Peak memory {a.usage?.memory_peak_bytes == null ? 'unknown' : (a.usage.memory_peak_bytes / 1048576).toFixed(1) + ' MiB'}</small>
+          </div>
+          <button onClick={() => inspect(a.id)}>Open scan</button>
+        </div>)}
+      </div>)}
+    </section>)}
+  </section>;
+}

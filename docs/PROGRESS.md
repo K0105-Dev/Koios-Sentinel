@@ -395,3 +395,11 @@ command binds a review to the local version and age category. A changed
 version invalidated a test request. 140 Python and 14 browser tests passed.
 The pilot's local database version 28226 was within 48 hours. Remote
 candidate availability and live refresh remain unverified.
+
+## Daily pilot dashboard
+
+Linux now serves the rolling seven-day pilot through authenticated job
+status. The dashboard links attempts to local reports and distinguishes
+missing days, partial coverage and unknown resource measurements. 140 Python
+tests and 15 browser tests passed, including the mobile pilot view. The live
+pilot remains at zero observed days before its first scheduled run.

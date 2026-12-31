@@ -1,4 +1,4 @@
-import {Health, Inventory} from './Evidence.jsx';
+import {Health, Inventory, Pilot} from './Evidence.jsx';
 import React, {useEffect, useState} from 'react';
 import {createRoot} from 'react-dom/client';
 import './style.css';
@@ -97,12 +97,12 @@ function App() {
   return <div className="layout">
     <aside><a className="brand" href="/">K<span>KOIOS<br/><small>SENTINEL</small></span></a>
       <div className="nav-label">YOUR DEVICE</div>
-      <nav aria-label="Main navigation">{[['scans','Report history'],['reviews','Review queue'],['audit','Activity log']].map(([key,label]) =>
+      <nav aria-label="Main navigation">{[['scans','Report history'],['reviews','Review queue'],['audit','Activity log'],...(data?.jobs.pilot ? [['pilot','Daily pilot']] : [])].map(([key,label]) =>
         <button key={key} className={tab === key ? 'active' : ''} onClick={() => {setTab(key);setSelected(null);}}>{label}{key === 'reviews' && <span>{pending}</span>}</button>)}</nav>
       <div className="aside-note"><span className="dot"/> LOCAL OBSERVATION<p>Your files stay on this device. {data?.status.cloud_review_enabled ? 'Redacted reviews use your Codex login.' : 'Cloud review is disabled.'}</p></div>
     </aside>
     <main>
-      <header><div><p className="eyebrow">DEVICE SECURITY / OVERVIEW</p><h1>{tab === 'scans' ? 'Know what was checked.' : tab === 'reviews' ? 'Evidence before action.' : 'A record of every decision.'}</h1><p className="subtitle">{tab === 'scans' ? 'Coverage, findings, and uncertainty — in one place.' : 'Observation mode keeps changes under your control.'}</p></div><button className="refresh" onClick={refresh} disabled={loading}>{loading ? 'Refreshing…' : 'Refresh'}</button></header>
+      <header><div><p className="eyebrow">DEVICE SECURITY / OVERVIEW</p><h1>{tab === 'scans' ? 'Know what was checked.' : tab === 'reviews' ? 'Evidence before action.' : tab === 'pilot' ? 'Daily scan coverage' : 'A record of every decision.'}</h1><p className="subtitle">{tab === 'scans' ? 'Coverage, findings, and uncertainty — in one place.' : 'Observation mode keeps changes under your control.'}</p></div><button className="refresh" onClick={refresh} disabled={loading}>{loading ? 'Refreshing…' : 'Refresh'}</button></header>
       {error && <div role="alert" className="error">{error}{data && ' · Displaying previously loaded data.'}</div>}
       {(data?.status.emergency_stop || data?.status.maintenance_mode) && <div className="notice">{data.status.emergency_stop ? 'Emergency stop is active.' : 'Maintenance mode is active.'} New scans are paused. Existing reports remain available.</div>}
       <section className="metrics" aria-label="Overview">
@@ -132,6 +132,9 @@ function App() {
       {tab === 'reviews' && data && <section className="panel"><div className="panel-heading"><h2>Review queue</h2><span>{data.status.cloud_review_enabled ? 'Codex subscription reviews enabled' : 'Cloud connection disabled'}</span></div><p className="panel-copy">Reports are queued locally. A pending review does not delay local findings or authorize any action.</p>
         {!data.reviews.length ? <Empty>New scan reports will appear here.</Empty> : data.reviews.map(r => <div className="queue-row" key={r.report_id}><div><code>{r.report_id}</code>{r.result ? <ReviewResult result={r.result}/> : <p>{r.state === 'reviewing' ? 'Review in progress.' : r.last_error ? 'Review failed: ' + r.last_error.replaceAll('_', ' ') + '.' : data.status.cloud_review_enabled ? 'Waiting for the next review run.' : 'Waiting for owner-configured cloud review.'}</p>}{r.next_attempt_at && <p>Eligible to retry: {date(r.next_attempt_at)}</p>}{r.attempts > 0 && <small>{r.attempts} attempt{r.attempts === 1 ? '' : 's'}</small>}</div><Badge value={r.state}/><button onClick={() => inspect(r.report_id)}>View report</button></div>)}
       </section>}
+      {tab === 'pilot' && data?.jobs.pilot && <Pilot pilot={data.jobs.pilot} inspect={async id => {
+        if (await inspect(id)) requestAnimationFrame(() => document.querySelector('.detail')?.scrollIntoView());
+      }}/>}
       {tab === 'audit' && data && <section className="panel"><div className="panel-heading"><h2>Activity log</h2><span>Local proposals and decisions</span></div>{!data.audit.length ? <Empty>No actions or control changes recorded.</Empty> : data.audit.map(a => <div className="audit-row" key={a.sequence}><time>{date(a.time)}</time><strong>{a.event.replaceAll('_',' ')}</strong><details><summary>Evidence</summary><pre>{JSON.stringify(a.details, null, 2)}</pre></details></div>)}</section>}
       {selected && <section className="panel detail" aria-label="Report details"><div className="panel-heading"><h2>Report details</h2><button onClick={() => setSelected(null)}>Close</button></div><Badge value={selected.status}/><p>{eventNames[selected.event_type] || selected.event_type}</p><p>Selected scope: {selected.scope.join(', ')}</p>{selected.limitations?.map((text,i) => <p key={i} className="notice">{text}</p>)}{selected.event_type === 'inventory' && <Inventory key={selected.id} report={selected} api={api} stopped={data?.status.emergency_stop}/>}
       {selected.event_type === 'health' && <Health key={selected.id} readings={selected.readings}/>}
