@@ -32,6 +32,11 @@ def notification_text(report, kind, device_alias='This device'):
     body = (f'{device_alias}: {headings[kind]}.\n'
             f"{len(report['findings'])} findings, {len(report['skipped'])} coverage gaps. "
             f"Status: {report['status']}.\nReport: {report['id']}")
+    if report.get('event_type') == 'incident':
+        from .incidents import SERVICE_RESULTS
+        reason = report.get('evidence', {}).get('service_result')
+        if reason in SERVICE_RESULTS:
+            body += '\n' + SERVICE_RESULTS[reason]
     if kind == 'rootcheck':
         body += '\nReview from a trusted environment; this indicator does not prove compromise.'
     return 'Koios Sentinel', html.escape(body)

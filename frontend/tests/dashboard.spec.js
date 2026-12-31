@@ -202,3 +202,17 @@ test('daily pilot shows partial coverage, missing days and matching report', asy
   await pilot.getByRole('button',{name:'Open scan'}).click();
   await expect(page.getByRole('region',{name:'Report details'})).toContainText('/fixture/downloads');
 });
+
+test('service incident renders numeric exit evidence', async ({page}) => {
+  await page.route('**/api/reports/*', async route => {
+    const response = await route.fetch();
+    const report = await response.json();
+    report.evidence = {service_result:'exit-code',main_exit_status:42};
+    await route.fulfill({response,json:report});
+  });
+  await page.goto('/#token=fixture-session');
+  await page.getByRole('row').filter({hasText:'Application incident'}).filter({hasText:'urgent'}).first().getByRole('button').click();
+  const checks = page.getByRole('region',{name:'Local diagnostic checks'});
+  await expect(checks).toContainText('exit code');
+  await expect(checks).toContainText('42');
+});

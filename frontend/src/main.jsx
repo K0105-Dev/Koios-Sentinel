@@ -62,7 +62,10 @@ function Discovery({disabled, onReport}) {
 
 function IncidentEvidence({facts}) {
   const labels = {network:'Network link', memory_pressure:'Memory pressure', resolver_configured:'DNS resolver configured', ipv4_default_route:'IPv4 default route', discovery_service:'Avahi discovery service'};
-  const value = v => v == null ? 'Unavailable' : typeof v === 'boolean' ? (v ? 'Yes' : 'No') : v.replaceAll('_',' ');
+  if ('service_result' in facts) labels.service_result = 'Service failure reason';
+  if ('main_exit_status' in facts) labels.main_exit_status = 'Main process exit code';
+  if ('main_signal' in facts) labels.main_signal = 'Main process signal';
+  const value = v => v == null ? 'Unavailable' : typeof v === 'boolean' ? (v ? 'Yes' : 'No') : String(v).replaceAll('_',' ').replaceAll('-',' ');
   return <section aria-label="Local diagnostic checks"><h3>Local diagnostic checks</h3>
     {Object.entries(labels).map(([key,label]) => <div key={key} className="queue-row"><strong>{label}</strong><span>{value(facts[key])}</span></div>)}
   </section>;

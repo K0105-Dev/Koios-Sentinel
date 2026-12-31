@@ -55,7 +55,37 @@ def evidence(sysroot=Path('/sys'), proc=Path('/proc'), resolver=Path('/etc/resol
     return facts
 
 
+SERVICE_RESULTS = {
+    'oom-kill': 'The service manager reported an out-of-memory kill. Check service memory limits and device pressure.',
+    'timeout': 'A service operation timed out. This alone does not establish a network outage.',
+    'watchdog': 'The service missed its watchdog deadline.',
+    'signal': 'A process terminated on a signal.',
+    'core-dump': 'A process terminated with a core dump. Crash contents were not read.',
+    'exit-code': 'A service command exited unsuccessfully.',
+    'start-limit-hit': 'The service reached its start rate limit. Review earlier failures before restarting.',
+    'resources': 'The service manager could not obtain required resources.',
+    'protocol': 'The service did not follow its startup protocol.',
+}
+
+
+def service_evidence(fields):
+    result = fields.get('Result')
+    facts = {'service_result': result if result in SERVICE_RESULTS else None}
+    code, status = fields.get('ExecMainCode'), fields.get('ExecMainStatus', '')
+    if re.fullmatch('[0-9]{1,3}', status) and 0 < int(status) <= 255:
+        if code == '1' and result == 'exit-code':
+            facts['main_exit_status'] = int(status)
+        elif code in ('2', '3') and result in ('signal', 'core-dump', 'oom-kill'):
+            facts['main_signal'] = int(status)
+    return facts
+
+
 def correlation(app, kind, dependency, facts):
+    if kind == 'failed_service' and facts.get('service_result') in SERVICE_RESULTS:
+        result = facts['service_result']
+        if result == 'oom-kill' and facts.get('memory_pressure'):
+            return ['exit', 'memory_pressure'], SERVICE_RESULTS[result] + ' Available system memory is also low.'
+        return [app, kind, result], SERVICE_RESULTS[result]
     if kind in NETWORK and facts['network'] == 'links_down':
         return ['network', 'links_down'], 'All observed links are down. A wider outage is possible.'
     if kind == 'discovery' and facts.get('discovery_service') == 'failed':
@@ -82,13 +112,19 @@ class Incidents:
                 CREATE INDEX IF NOT EXISTS incident_members ON incident_events(incident, observed);
             ''')
 
-    def record(self, app, kind, dependency=None, source_id=None):
+    def record(self, app, kind, dependency=None, source_id=None, service_fields=None):
         if kind not in KINDS or not app or any(not isinstance(v, str) or not v.isprintable()
                 or not v.strip() or len(v) > 256 for v in (app, dependency) if v is not None):
             raise ValueError('Invalid incident type, application or dependency')
         if self.store.setting('emergency_stop', False):
             raise ValueError('Emergency stop is active')
-        facts = self.probe()
+        if source_id:
+            with self.store.connect() as db:
+                if db.execute('SELECT 1 FROM incident_events WHERE source_id=?', (source_id,)).fetchone():
+                    return None
+        facts = dict(self.probe())
+        if kind == 'failed_service' and service_fields is not None:
+            facts.update(service_evidence(service_fields))
         group, explanation = correlation(app, kind, dependency, facts)
         grouping = json.dumps(group)
         report = new_report('incident', [app], 'checks')
@@ -135,13 +171,13 @@ class Incidents:
                 continue
             if unit.startswith('koios-sentinel'):
                 continue
-            details = runner(['systemctl', '--user', 'show', unit, '--property=InvocationID,ActiveState'])
+            details = runner(['systemctl', '--user', 'show', unit, '--property=InvocationID,ActiveState,Result,ExecMainCode,ExecMainStatus'])
             fields = dict(line.split('=', 1) for line in details['text'].splitlines() if '=' in line)
             identity = fields.get('InvocationID', '')
             if not details['ok'] or fields.get('ActiveState') != 'failed' or not re.fullmatch('[a-f0-9]{32}', identity):
                 missing += 1
                 continue
-            report = self.record(unit, 'failed_service', source_id=unit + '/' + identity)
+            report = self.record(unit, 'failed_service', source_id=unit + '/' + identity, service_fields=fields)
             if report:
                 reports.append(report['id'])
         return {'reports': reports, 'unverified': missing + max(0, len(units)-100)}

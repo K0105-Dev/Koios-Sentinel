@@ -541,3 +541,13 @@ file between polls may be missing. Reconcile archived exports using
 associated report is retained. A missing source generates one failed report
 per observed outage. Emergency stop suspends reads. The watcher keeps running
 during maintenance so urgent evidence can still be preserved.
+
+### Linux service failure evidence
+
+The failed-services poll checks up to 100 failed user services. It records
+recognized systemd failure reasons and matching main-process exit codes or
+signals locally. Duplicate observations of one invocation skip repeat probes.
+Out-of-memory kills can share an incident across applications when available
+memory is also low. A timeout alone does not establish a network outage.
+Popups use fixed explanations. Koios does not read crash dumps or restart
+failed services. Failures that clear between polls can be missed.

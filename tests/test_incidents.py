@@ -56,3 +56,42 @@ class IncidentTests(unittest.TestCase):
         self.store.set_setting('emergency_stop', True)
         with self.assertRaises(ValueError):
             self.inc.poll(runner)
+
+    def test_failed_service_diagnostics_run_once_and_keep_details_local(self):
+        from unittest.mock import Mock
+        from koios_sentinel.alerts import notification_text
+        self.inc.probe = Mock(return_value=self.facts)
+        def runner(argv):
+            if 'list-units' in argv:
+                return dict(ok=True, text='[{"unit":"private.service"}]')
+            self.assertIn('Result', argv[-1])
+            return dict(ok=True, text='ActiveState=failed\nInvocationID=' + 'a'*32 +
+                        '\nResult=core-dump\nExecMainCode=3\nExecMainStatus=11\nPrivate=secret')
+        report = self.store.get(self.inc.poll(runner)['reports'][0])
+        self.assertEqual(self.inc.poll(runner)['reports'], [])
+        self.inc.probe.assert_called_once()
+        self.assertEqual(report['evidence']['main_signal'], 11)
+        self.assertNotIn('secret', json.dumps(report))
+        self.assertNotIn('core-dump', json.dumps(redacted(report)))
+        popup = notification_text(report, 'urgent_finding')[1]
+        self.assertIn('core dump', popup)
+        self.assertNotIn('private.service', popup)
+
+    def test_oom_needs_corroboration_to_group_across_services(self):
+        def failure(app, reason):
+            return self.inc.record(app, 'failed_service', service_fields={'Result': reason})['incident_id']
+        self.assertNotEqual(failure('a', 'oom-kill'), failure('b', 'oom-kill'))
+        self.facts['memory_pressure'] = True
+        first = failure('a', 'oom-kill')
+        self.assertEqual(first, failure('b', 'oom-kill'))
+        self.assertNotEqual(first, failure('a', 'timeout'))
+        self.assertNotEqual(failure('a', 'timeout'), failure('a', 'exit-code'))
+
+    def test_unknown_or_inconsistent_exit_fields(self):
+        from koios_sentinel.incidents import service_evidence
+        for result, code, status in [('unknown', '1', '1'), ('timeout', '1', '1'),
+                                     ('signal', '1', '9'), ('exit-code', '1', '999')]:
+            facts = service_evidence(dict(Result=result, ExecMainCode=code, ExecMainStatus=status))
+            self.assertEqual(list(facts), ['service_result'])
+        self.assertEqual(service_evidence(dict(Result='exit-code', ExecMainCode='1', ExecMainStatus='42')),
+                         dict(service_result='exit-code', main_exit_status=42))

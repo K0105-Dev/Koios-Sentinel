@@ -403,3 +403,10 @@ status. The dashboard links attempts to local reports and distinguishes
 missing days, partial coverage and unknown resource measurements. 140 Python
 tests and 15 browser tests passed, including the mobile pilot view. The live
 pilot remains at zero observed days before its first scheduled run.
+
+## User service failure diagnostics
+
+Recognized systemd results now inform grouping, popup explanations and
+local incident details. A transient test service running /usr/bin/false
+reported exit-code and status 1 as expected. Its failure state was reset.
+143 Python and 16 browser tests passed. OOM and signal outcomes used fixtures.
