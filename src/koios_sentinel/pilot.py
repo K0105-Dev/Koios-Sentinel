@@ -39,13 +39,44 @@ def annotate(report, context):
     report['service_usage'] = metrics
 
 
+def finding_labels(store, report_id):
+    with store.connect() as db:
+        return {number: dict(label=label, revision=revision) for number, label, revision in db.execute(
+            'SELECT finding,label,revision FROM finding_labels WHERE report_id=?', (report_id,))}
+
+
+def label_finding(policy, report_id, finding, label, revision):
+    """Record a local assessment without altering scanner evidence or alert delivery."""
+    if (not isinstance(report_id, str) or type(finding) is not int or not 1 <= finding <= 10**9
+            or type(revision) is not int or revision < 0
+            or label not in ('possible_false_alarm', 'concern', 'unreviewed')):
+        raise ValueError('Choose a scan finding and a supported label')
+    with policy.store.connect() as db:
+        db.execute('BEGIN IMMEDIATE')
+        row = db.execute("""SELECT json_array_length(body, '$.findings') FROM reports
+            WHERE id=? AND json_extract(body, '$.event_type')='scan'""", (report_id,)).fetchone()
+        if not row or not row[0] or finding > row[0]:
+            raise ValueError('Scan finding unavailable')
+        previous = db.execute('SELECT revision FROM finding_labels WHERE report_id=? AND finding=?',
+                              (report_id, finding)).fetchone()
+        if revision != (previous[0] if previous else 0):
+            raise ValueError('This label changed. Reopen the report before editing.')
+        db.execute('INSERT OR REPLACE INTO finding_labels VALUES (?,?,?,?)',
+                   (report_id, finding, label, revision + 1))
+        policy._audit(db, 'finding_label', details=dict(report_id=report_id, finding=finding, label=label))
+    return dict(label=label, revision=revision + 1)
+
+
 def pilot(store, today=None):
     today = today or datetime.now().date()
     first = today - timedelta(days=6)
     days = {(first + timedelta(days=i)).isoformat(): [] for i in range(7)}
     runs = {}
     with store.connect() as db:
-        for (body,) in db.execute("""SELECT body FROM reports
+        for body, possible, concerns in db.execute("""SELECT body,
+                (SELECT count(*) FROM finding_labels WHERE report_id=reports.id AND label='possible_false_alarm'),
+                (SELECT count(*) FROM finding_labels WHERE report_id=reports.id AND label='concern')
+                FROM reports
                 WHERE started_at >= ? AND json_extract(body, '$.job')='daily_scan'
                 ORDER BY started_at, rowid""", ((first - timedelta(days=1)).isoformat(),)):
             r = json.loads(body)
@@ -57,6 +88,8 @@ def pilot(store, today=None):
                 'id': r['id'], 'status': r['status'], 'checked': r['files_scanned'],
                 'discovered': r['files_discovered'], 'gaps': len(r['skipped']),
                 'errors': len(r['errors']), 'findings': len(r['findings']),
+                'possible_false_alarms': possible, 'concerns': concerns,
+                'unreviewed': len(r['findings']) - possible - concerns,
                 'signature_age_hours': r['signature']['age_hours'],
                 'duration_seconds': r['duration_seconds'], 'usage': r.get('service_usage'),
                 'deferred': bool(r.get('deferred_reason'))})
@@ -68,6 +101,8 @@ def pilot(store, today=None):
         if any(group[-1]['status'] in ('completed', 'incomplete') and
                group[-1]['checked'] > 0 and not group[-1]['deferred'] for group in groups):
             observed.append(day)
-    return {'days': days, 'observed_days': len(observed),
+    totals = {key: sum(attempt[key] for groups in days.values() for group in groups for attempt in group)
+              for key in ('findings', 'possible_false_alarms', 'concerns', 'unreviewed')}
+    return {'days': days, 'observed_days': len(observed), 'finding_totals': totals,
             'without_usable_scan': [day for day in days if day not in observed],
             'mode': 'observation', 'catch_up_verification': 'requires separate evidence'}

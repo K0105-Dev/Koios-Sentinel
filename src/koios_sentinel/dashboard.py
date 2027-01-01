@@ -106,6 +106,9 @@ class Handler(BaseHTTPRequestHandler):
                 self.send_body(200, [redacted(r) for r in store.reports(100)])
             elif path.startswith('/api/reports/'):
                 report = store.get(path.removeprefix('/api/reports/'))
+                if report and report['event_type'] == 'scan' and self.server.defender_state is None:
+                    from .pilot import finding_labels
+                    report['finding_labels'] = finding_labels(store, report['id'])
                 if report and report['event_type'] == 'incident' and self.server.defender_state is None:
                     from .incidents import Incidents
                     report['outcomes'] = Incidents(store).history(report)
@@ -179,7 +182,8 @@ class Handler(BaseHTTPRequestHandler):
         linux_control = path == '/api/observation-control' and self.server.defender_state is None
         device = path in ('/api/devices/export', '/api/devices/import', '/api/devices/forget')
         decline = path == '/api/requests/decline' and self.server.defender_state is None
-        if not decline and not device and not linux_control and not control and not diagnose and not preview and not path.startswith('/api/alerts/'):
+        label = path == '/api/finding-label' and self.server.defender_state is None
+        if not label and not decline and not device and not linux_control and not control and not diagnose and not preview and not path.startswith('/api/alerts/'):
             self.send_body(405, {'error': 'No host-changing endpoint is available'})
             return
         if self.headers.get('Content-Type') != 'application/json' or self.headers.get('Transfer-Encoding'):
@@ -192,6 +196,12 @@ class Handler(BaseHTTPRequestHandler):
                 return
             self.connection.settimeout(5)
             body = json.loads(self.rfile.read(length), object_pairs_hook=unique_fields)
+            if label:
+                from .pilot import label_finding
+                if not isinstance(body, dict) or set(body) != {'report_id','finding','label','revision'}:
+                    raise ValueError('Choose one scan finding')
+                self.send_body(200, label_finding(self.server.policy, **body))
+                return
             if decline:
                 if (not isinstance(body, dict) or set(body) != {'id','fingerprint','decision'}
                         or not all(isinstance(v, str) and 0 < len(v) <= 128 for v in body.values())

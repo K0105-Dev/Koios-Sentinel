@@ -661,3 +661,13 @@ revocation are mutually exclusive. 201 Python and 29 browser tests passed,
 as did Linux offline lifecycle and Windows ZIP viewer checks. Both archives
 were rebuilt. The installed dashboard rejected unauthenticated access to
 the open list and decline endpoint. The dashboard grants no execution authority.
+
+### Pilot finding assessments
+
+Installed local per-finding assessments with stale edit protection, audit
+entries and daily pilot totals. Tests verified that corrections preserve
+scanner evidence, alert states and approval boundaries. Labels expire
+with their report and stay outside redacted summaries. 202 Python and
+30 browser tests passed, along with Linux lifecycle and Windows ZIP viewer
+checks. Both archives rebuilt. The live pilot has one usable day and no
+detections. The dashboard rejected an unauthenticated write.

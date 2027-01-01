@@ -111,6 +111,11 @@ export function Health({readings}) {
   </section>;
 }
 
+function assessmentSummary({possible_false_alarms: alarms, concerns, unreviewed}) {
+  return alarms+' possible false alarm'+(alarms === 1 ? '' : 's')+' · '+
+    concerns+' security concern'+(concerns === 1 ? '' : 's')+' · '+unreviewed+' unreviewed';
+}
+
 export function Pilot({pilot, inspect}) {
   const days = Object.entries(pilot.days).reverse();
   return <section className="panel" aria-label="Daily pilot evidence">
@@ -118,6 +123,11 @@ export function Pilot({pilot, inspect}) {
     <p>Only daily service runs count. A partial scan counts if the final attempt checked files and was not deferred.
       Retries stay with the day the run began.</p>
     <p>These results do not verify missed-run catch-up or enable automatic changes.</p>
+    {pilot.finding_totals && <section aria-label="Pilot assessments">
+      <h3>Finding assessments</h3>
+      <p>{assessmentSummary(pilot.finding_totals)}</p>
+      <small>Counts include each detection across all attempts. Open a scan to label its findings.</small>
+    </section>}
     {days.map(([day, runs]) => <section className="pilot-day" key={day} aria-label={day}>
       <h3><time dateTime={day}>{day}</time> · {!runs.length ? 'No daily report' :
         pilot.without_usable_scan.includes(day) ? 'No usable scan' : 'Observed'}</h3>
@@ -125,6 +135,7 @@ export function Pilot({pilot, inspect}) {
         {attempts.map((a,i) => <div className="pilot-attempt" key={a.id}>
           <div><strong>Run {index+1} · {i ? 'Retry' : 'First attempt'} · {a.deferred ? 'Deferred' : a.status}</strong>
             <p>{a.checked} / {a.discovered} files checked · {a.gaps} gaps · {a.errors} errors · {a.findings} findings</p>
+            {a.findings > 0 && <small>{assessmentSummary(a)}</small>}
             <small>Definitions {a.signature_age_hours == null ? 'of unknown age' : a.signature_age_hours + 'h old'} · {a.duration_seconds}s elapsed</small>
             <small>Service CPU {a.usage?.cpu_usec == null ? 'unknown' : (a.usage.cpu_usec / 1e6).toFixed(2) + 's'} · Peak memory {a.usage?.memory_peak_bytes == null ? 'unknown' : (a.usage.memory_peak_bytes / 1048576).toFixed(1) + ' MiB'}</small>
           </div>
@@ -203,4 +214,27 @@ export function UpdateReview({preview, close}) {
         rows={preview.action.parameters.changes.map(c => [c.package,c.installed ?? 'New package',c.candidate,c.source,c.classification])}/>
       <button onClick={close}>Close preview</button>
     </section>;
+}
+
+export function FindingLabel({number, assessment, onSave}) {
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+  async function change(event) {
+    const label = event.target.value;
+    setBusy(true);
+    setError('');
+    try { await onSave(number, label, assessment?.revision ?? 0); }
+    catch (e) { setError(e.message); }
+    finally { setBusy(false); }
+  }
+  return <>
+    <label className="record-controls">Local assessment for finding {number}
+      <select value={assessment?.label ?? 'unreviewed'} disabled={busy} onChange={change}>
+        <option value="unreviewed">Unreviewed</option>
+        <option value="possible_false_alarm">Possible false alarm</option>
+        <option value="concern">Security concern</option>
+      </select>
+    </label>
+    {error && <p role="alert">{error}</p>}
+  </>;
 }

@@ -48,3 +48,38 @@ class PilotTests(unittest.TestCase):
             self.assertEqual(attempts[-1]['usage'], {'cpu_usec': 2345, 'memory_peak_bytes': None})
             self.assertNotIn('private-name', json.dumps(summary))
             self.assertNotIn('invocation', redacted(result))
+
+    def test_finding_assessments_preserve_scans_and_alerts(self):
+        from koios_sentinel.pilot import finding_labels, label_finding
+        from koios_sentinel.policy import Policy
+        with tempfile.TemporaryDirectory() as temp:
+            store = Store(temp)
+            policy = Policy(store)
+            stamp = datetime.now().astimezone().isoformat()
+            report = dict(id='scan-id', started_at=stamp, finished_at=stamp, status='completed',
+                event_type='scan', job='daily_scan', invocation='run', files_scanned=2,
+                files_discovered=2, duration_seconds=1, errors=[], skipped=[], severity='urgent',
+                findings=[dict(path='private-client', signature='secret'), dict(path='private-2',signature='fixture')],
+                signature=dict(age_hours=2, stale=False), schema_version=1)
+            store.save(report)
+            original = redacted(report)
+            self.assertEqual(pilot(store)['finding_totals']['unreviewed'], 2)
+            label_finding(policy,'scan-id',1,'possible_false_alarm',0)
+            label_finding(policy,'scan-id',2,'concern',0)
+            summary = pilot(store)
+            self.assertEqual(summary['finding_totals'], dict(findings=2,possible_false_alarms=1,concerns=1,unreviewed=0))
+            self.assertEqual(summary['observed_days'], 1)
+            self.assertNotIn('private-client',json.dumps(summary))
+            self.assertNotIn('secret',json.dumps(policy.history()))
+            for number, label, revision in [(1,'concern',0),(True,'concern',1),(3,'concern',0),(1,'approve',1)]:
+                with self.assertRaises(ValueError):
+                    label_finding(policy,'scan-id',number,label,revision)
+            label_finding(policy,'scan-id',1,'unreviewed',1)
+            self.assertEqual(finding_labels(store,'scan-id')[1], dict(label='unreviewed',revision=2))
+            self.assertEqual(store.get('scan-id'), report)
+            self.assertEqual(redacted(store.get('scan-id')),original)
+            with store.connect() as db:
+                self.assertEqual(db.execute('SELECT state FROM alerts').fetchone()[0], 'pending')
+                self.assertEqual(db.execute('SELECT count(*) FROM action_requests').fetchone()[0], 0)
+                db.execute('DELETE FROM reports')
+            self.assertEqual(finding_labels(store,'scan-id'), {})

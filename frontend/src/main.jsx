@@ -2,7 +2,7 @@ import Requests from './Requests.jsx';
 import Outcomes from './Outcomes.jsx';
 import Ask from './Ask.jsx';
 import Devices from './Devices.jsx';
-import {Health, Inventory, Pilot, ScanGaps} from './Evidence.jsx';
+import {Health, Inventory, Pilot, ScanGaps, FindingLabel} from './Evidence.jsx';
 import React, {useEffect, useRef, useState} from 'react';
 import {createRoot} from 'react-dom/client';
 import './style.css';
@@ -163,7 +163,7 @@ function App() {
   const [data, setData] = useState(null);
   const [error, setError] = useState('');
   const [selected, setSelected] = useState(null);
-  useEffect(() => { if (selected) document.querySelector('.detail')?.scrollIntoView(); }, [selected]);
+  useEffect(() => { if (selected) document.querySelector('.detail')?.scrollIntoView(); }, [selected?.id]);
   const [tab, setTab] = useState('scans');
   const [loading, setLoading] = useState(false);
   const reviewQuery = useRef({state:'all', number:1});
@@ -189,6 +189,13 @@ function App() {
   async function inspect(id) {
     try { setSelected(await api('reports/' + encodeURIComponent(id))); setError(''); return true; }
     catch (e) { setError(e.message); return false; }
+  }
+  async function assessFinding(finding, label, revision) {
+    const report_id = selected.id;
+    const result = await api('finding-label', {method:'POST', body:JSON.stringify({report_id, finding, label, revision})});
+    setSelected(current => current?.id === report_id ?
+      {...current, finding_labels:{...current.finding_labels, [finding]:result}} : current);
+    await refresh();
   }
   async function chooseAlert(id, action) {
     try { await api('alerts/' + encodeURIComponent(id), {method:'POST', body:JSON.stringify({action, minutes:15})}); await refresh(); }
@@ -277,7 +284,11 @@ function App() {
         {selected.related.map(item => <div className="queue-row" key={item.id}><strong>{item.app}{item.recheck && ' · Recheck'}</strong><span>{date(item.observed)}</span>
           <button disabled={item.id === selected.id} onClick={() => inspect(item.id)}>{item.id === selected.id ? 'Selected' : 'View evidence'}</button></div>)}
       </section>}
-      <h3>Findings ({selected.findings.length})</h3>{selected.observations && <section aria-label="Configuration evidence">{Object.entries(selected.observations).map(([name, evidence]) => <div key={name}><h3>{name}</h3><Badge value={evidence.status}/>{evidence.limitations.map((text,i) => <p key={i}>{text}</p>)}</div>)}</section>}{selected.findings.map((f,i) => <p key={i} className="danger-text">{f.path && <><code>{f.path}</code> — </>}{f.signature || f.summary}</p>)}
+      <h3>Findings ({selected.findings.length})</h3>{selected.observations && <section aria-label="Configuration evidence">{Object.entries(selected.observations).map(([name, evidence]) => <div key={name}><h3>{name}</h3><Badge value={evidence.status}/>{evidence.limitations.map((text,i) => <p key={i}>{text}</p>)}</div>)}</section>}
+      {selected.finding_labels && selected.findings.length > 0 && <p>These local labels do not change scan evidence, suppress alerts or authorize file moves.</p>}
+      {selected.findings.map((f,i) => <div key={selected.id+'-'+i}><p className="danger-text">{f.path && <><code>{f.path}</code> — </>}{f.signature || f.summary}</p>
+        {selected.finding_labels && <FindingLabel number={i+1} assessment={selected.finding_labels[i+1]} onSave={assessFinding}/>}
+      </div>)}
       {selected.event_type === 'scan' ? <ScanGaps key={selected.id} gaps={selected.skipped}/> : <><h3>Coverage gaps ({selected.skipped.length})</h3>{selected.skipped.map((s,i) => <p key={i}><code>{s.path}</code> — {s.reason}</p>)}</>}
       {selected.errors.length > 0 && <><h3>Collection errors</h3>{selected.errors.map((e,i) => <p key={i}>{e}</p>)}</>}<details><summary>Full local report</summary><pre>{JSON.stringify(selected,null,2)}</pre></details></section>}
       <footer><span className="dot"/> Built for local evidence. A completed scan is not a guarantee of safety.</footer>

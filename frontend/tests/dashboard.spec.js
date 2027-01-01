@@ -510,3 +510,24 @@ test('open requests require explicit denial and use the displayed fingerprint', 
   await expect(panel).toContainText('No open requests.');
   expect(decision).toEqual({id:item.id,fingerprint:item.fingerprint,decision:'deny'});
 });
+
+test('pilot assessments persist locally and keep scan severity unchanged', async ({page}) => {
+  await page.goto('/#token=fixture-session&report=fixture-scan');
+  const label = page.getByLabel('Local assessment for finding 1');
+  await label.selectOption('possible_false_alarm');
+  await expect(label).toHaveValue('possible_false_alarm');
+  await expect(label).toBeEnabled();
+  await page.reload();
+  await page.getByRole('button',{name:'Daily pilot'}).click();
+  const totals = page.getByRole('region',{name:'Pilot assessments'});
+  await expect(totals).toContainText('1 possible false alarm');
+  await expect(totals).not.toContainText('private-client');
+  await page.getByRole('button',{name:'Open scan'}).click();
+  await expect(label).toHaveValue('possible_false_alarm');
+  await label.selectOption('concern');
+  await expect(totals).toContainText('1 security concern');
+  await label.selectOption('unreviewed');
+  await expect(totals).toContainText('1 unreviewed');
+  await page.getByRole('button',{name:'Report history'}).click();
+  await expect(page.getByRole('row').filter({hasText:'Antivirus'})).toContainText('urgent');
+});

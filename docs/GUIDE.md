@@ -841,3 +841,17 @@ koios-sentinel revoke REQUEST_ID FINGERPRINT
 Expired requests drop out of the open list immediately. The Linux watchdog
 records expirations of pending requests and unused file move approvals in
 the local audit log. Approval checks enforce the deadline independently.
+
+## Assess ClamAV findings during the pilot
+
+On Linux, open a scan from **Daily pilot** or **Report history**. Use the
+selector under each finding to record **Possible false alarm**, **Security
+concern** or **Unreviewed**. Each change saves immediately. Reopen the
+report if another tab has already changed a label.
+
+The pilot counts detections across all attempts, including retries. The
+same file can appear more than once. Manual and weekly scans stay outside
+the daily totals. An assessment records your judgment only. It cannot
+declare a file safe, silence an alert, change the pilot eligibility check
+or authorize a quarantine. The local audit records the report ID, finding
+number and label. Labels stay out of cloud summaries and device check-ins.

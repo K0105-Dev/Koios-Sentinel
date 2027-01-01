@@ -37,6 +37,10 @@ class Store:
                     attempts INTEGER NOT NULL DEFAULT 0, last_error TEXT,
                     lease_token TEXT, lease_until TEXT, delivered_at TEXT,
                     UNIQUE (report_id, kind));
+                CREATE TABLE IF NOT EXISTS finding_labels (
+                    report_id TEXT NOT NULL REFERENCES reports(id) ON DELETE CASCADE,
+                    finding INTEGER NOT NULL, label TEXT NOT NULL, revision INTEGER NOT NULL,
+                    PRIMARY KEY(report_id, finding));
                 CREATE TABLE IF NOT EXISTS settings (key TEXT PRIMARY KEY, value TEXT NOT NULL);
             ''')
 
