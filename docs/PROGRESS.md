@@ -906,3 +906,11 @@ delay. The installed code previously classified the delay as running.
 The new probe reported retry_pending during the delay and running after
 restart. Unit tests cover a simulated 15-minute wait and gaps in sampling.
 All 249 Python tests and Linux bundle lifecycle checks passed.
+
+### Local Snap change history
+
+A disposable inventory on the pilot device found 33 installed Snaps and
+one completed automatic refresh. Redacted output omitted the change rows.
+Fixtures covered a failed refresh, a pending one and malformed history.
+All 250 Python tests, 39 Chromium tests and Linux bundle checks passed.
+No store query or refresh ran. Available Snap updates remain unknown.

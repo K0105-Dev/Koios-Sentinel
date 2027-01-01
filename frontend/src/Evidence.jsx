@@ -62,6 +62,14 @@ export function Inventory({report, api, stopped}) {
       {definitionMode && error && <p role="alert">{error}</p>}
       {preview?.freshclam && <DefinitionReview preview={preview} api={api} close={() => setPreview(null)}/>}
     </section>
+    {report.snap_changes && <section aria-label="Snap history">
+      <h3>Snap history</h3>
+      <p>These changes come from snapd. Later attempts may have resolved earlier errors.
+        Update availability remains unknown.</p>
+      <Records title="Snap changes" columns={['ID','Change','Status','Started','Finished']}
+        rows={report.snap_changes.map(c => [c.id,c.kind,c.status,new Date(c.started).toLocaleString(),
+          c.ready ? new Date(c.ready).toLocaleString() : 'Pending'])}/>
+    </section>}
     {report.dpkg_issues == null ? <p>Debian package configuration was not verified.</p> :
       report.dpkg_issues.length > 0 ? <section className="notice">
         <p>Package configuration is incomplete. If an update is running, let it finish and collect a fresh inventory.</p>

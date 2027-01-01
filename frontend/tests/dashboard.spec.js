@@ -626,6 +626,8 @@ test('software review links to the inventory and filters changed offers', async 
     const response = await route.fetch();
     const report = await response.json();
     if (report.event_type === 'inventory') {
+      report.snap_changes = [{id:'369',kind:'Automatic refresh',status:'Error',
+        started:'2026-12-31T15:28:52-08:00',ready:'2026-12-31T15:29:01-08:00'}];
       report.offer_comparison = {changed:1};
       report.packages.apt[3].changed_offer = true;
     }
@@ -636,6 +638,9 @@ test('software review links to the inventory and filters changed offers', async 
   await expect(panel).toContainText('28 cached APT offers');
   await expect(panel).toContainText('older than 48 hours');
   await panel.getByRole('button',{name:'Review software'}).click();
+  const snapHistory = page.getByRole('table',{name:'Snap changes'});
+  await expect(snapHistory).toContainText('Automatic refresh');
+  await expect(snapHistory).toContainText('Error');
   await page.getByLabel('Update status').selectOption('changed');
   const table=page.getByRole('table',{name:'Packages',exact:true});
   await expect(table.getByRole('row')).toHaveCount(2);

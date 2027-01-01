@@ -1,4 +1,5 @@
 """Read package metadata without launching an updater or installing software."""
+from datetime import datetime
 import json
 from pathlib import Path
 import re
@@ -69,6 +70,26 @@ def snap_rows(text):
         if len(fields) != 6:
             raise ValueError
         yield dict(name=fields[0], version=fields[1], revision=fields[2], state='update_unknown')
+
+
+def snap_changes(text):
+    """Keep structured local evidence only. Summaries may contain private paths."""
+    lines = text.strip().splitlines()
+    if not lines or lines[0].split() != ['ID', 'Status', 'Spawn', 'Ready', 'Summary']:
+        raise ValueError
+    changes = []
+    for line in lines[1:]:
+        identifier, status, started, ready, summary = line.split(None, 4)
+        if not re.fullmatch('[0-9]{1,18}', identifier) or not re.fullmatch('[A-Za-z]{1,24}', status):
+            raise ValueError
+        for stamp in [started] + ([] if ready == '-' else [ready]):
+            if datetime.fromisoformat(stamp).tzinfo is None:
+                raise ValueError
+        kind = {'Auto-refresh': 'Automatic refresh', 'Refresh': 'Refresh'}.get(
+            summary.split()[0], 'Other change')
+        changes.append(dict(id=identifier, kind=kind, status=status, started=started,
+                            ready=None if ready == '-' else ready))
+    return changes
 
 
 def flatpak_rows(text):
@@ -151,6 +172,25 @@ def collect(store, runner=command, marker=Path('/run/reboot-required')):
             counts[row['state']] += 1
         if backend != 'apt' and rows:
             report['skipped'].append(dict(path=backend, reason='Installed versions only. Update availability unknown.'))
+    if report['packages'].get('snap'):
+        if any(store.setting(key, False) for key in ('emergency_stop', 'maintenance_mode')):
+            raise InterruptedError('Inventory paused by local controls')
+        report['scope'].append('snap_changes')
+        report['coverage']['discovered'] += 1
+        history = runner(['snap', 'changes', '--abs-time'])
+        try:
+            if not history['ok']:
+                raise ValueError
+            changes = snap_changes(history['text'])
+        except ValueError:
+            report['skipped'].append(dict(path='snap_changes', reason='Snap history unavailable or unrecognized'))
+        else:
+            report['snap_changes'] = changes
+            report['coverage']['checked'] += 1
+            failures = sum(row['status'] == 'Error' for row in changes)
+            if failures:
+                report['findings'].append(dict(kind='snap_error',
+                    summary=f'Snap history contains {failures} failed changes. Check later attempts.'))
     if not report['coverage']['checked']:
         report['errors'].append('No supported package inventory was available')
     if any(store.setting(key, False) for key in ('emergency_stop', 'maintenance_mode')):

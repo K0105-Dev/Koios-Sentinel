@@ -22,7 +22,11 @@ class InventoryTests(unittest.TestCase):
 
     def run_inventory(self):
         def runner(argv):
-            raw = self.outputs[argv[0]]
+            if argv[:2] == ['snap', 'changes']:
+                self.assertEqual(argv, ['snap', 'changes', '--abs-time'])
+                raw = self.outputs.get('history')
+            else:
+                raw = self.outputs[argv[0]]
             return dict(ok=raw is not None, text=raw)
         return collect(self.store, runner, self.marker)
 
@@ -39,6 +43,25 @@ class InventoryTests(unittest.TestCase):
             self.assertNotIn(name, json.dumps(summary))
         with self.store.connect() as db:
             self.assertEqual(db.execute('SELECT state FROM reviews').fetchone()[0], 'pending')
+
+    def test_snap_history_flags_errors_and_discards_summaries(self):
+        stamp = '2026-12-31T15:28:52-08:00'
+        self.outputs['history'] = ('ID Status Spawn Ready Summary\n'
+            f'369 Error {stamp} {stamp} Auto-refresh snap "private-tool"\n'
+            f'370 Doing {stamp} - Refresh snap "another-tool"\n'
+            f'371 Done {stamp} {stamp} Install /private/location\n')
+        report = self.run_inventory()
+        self.assertEqual([c['kind'] for c in report['snap_changes']],
+                         ['Automatic refresh', 'Refresh', 'Other change'])
+        self.assertIsNone(report['snap_changes'][1]['ready'])
+        self.assertIn('snap_error', [f['kind'] for f in report['findings']])
+        self.assertNotIn('private-tool', json.dumps(report))
+        self.assertNotIn('/private/location', json.dumps(report))
+        self.assertNotIn('snap_changes', redacted(report))
+        self.outputs['history'] += 'bad row'
+        report = self.run_inventory()
+        self.assertNotIn('snap_changes', report)
+        self.assertIn('snap_changes', [s['path'] for s in report['skipped']])
 
     def test_bad_rows_do_not_silently_truncate_coverage(self):
         self.outputs['apt'] += '\nmalformed'

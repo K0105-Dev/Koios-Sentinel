@@ -449,7 +449,12 @@ Automatic installation of routine updates remains unavailable.
 Run `koios-sentinel inventory` to save local package details and print aggregate
 counts. Use `koios-sentinel report ID` to inspect installed versions, cached APT
 offers, packages marked local and the reboot marker. APT offers remain unclassified
-and require review. Snap and Flatpak checks cover installed versions only.
+and require review. Snap and Flatpak checks record installed versions.
+When Snap packages are present, Koios also reads local snapd change history.
+It flags errors, including past failures that a later refresh may have resolved.
+Match a change ID with `snap tasks ID` locally to investigate. Package names
+and change summaries stay out of redacted exports. These records cannot
+establish whether an update is available.
 Standalone software, repository freshness and missing backends remain explicit
 gaps. No repository refresh, update installation or restart is performed.
 
