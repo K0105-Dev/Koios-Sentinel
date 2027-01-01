@@ -1,4 +1,4 @@
-"""Read package metadata without launching an updater or installing software."""
+"""Read package metadata without installing software."""
 from datetime import datetime
 import json
 from pathlib import Path
@@ -72,6 +72,60 @@ def snap_rows(text):
         yield dict(name=fields[0], version=fields[1], revision=fields[2], state='update_unknown')
 
 
+def snap_offers(text, installed):
+    """Reject partial or ambiguous output before changing any installed rows."""
+    if text.strip() == 'All snaps up to date.':
+        return {}
+    lines = text.strip().splitlines()
+    if len(lines) < 2 or lines[0].split() != ['Name', 'Version', 'Rev', 'Size', 'Publisher', 'Notes']:
+        raise ValueError
+    known = {row['name']: row['revision'] for row in installed}
+    if len(known) != len(installed):
+        raise ValueError
+    offers = {}
+    for line in lines[1:]:
+        name, version, revision, size, publisher, notes = line.split()
+        if (name not in known or name in offers or known[name] == revision
+                or not re.fullmatch('[0-9]+', revision)):
+            raise ValueError
+        offers[name] = (version, revision)
+    return offers
+
+
+def check_snap_offers(store, report, runner):
+    from .policy import Policy
+    paused = Policy(store).scan_controls()
+    if paused():
+        raise InterruptedError('Inventory paused by local controls')
+    report['scope'].append('snap_offers')
+    report['coverage']['discovered'] += 1
+    # snap writes the explicit no-updates message to stderr on some versions.
+    result = runner(['/usr/bin/snap', 'refresh', '--list'], merge_errors=True)
+    if paused():
+        raise InterruptedError('Inventory paused by local controls')
+    rows = report['packages']['snap']
+    try:
+        if not result['ok'] or store.setting('snap_checks', False) is not True:
+            raise ValueError
+        offers = snap_offers(result['text'], rows)
+    except ValueError:
+        report['skipped'].append(dict(path='snap_offers', reason='Snap offers unavailable or unrecognized'))
+        return
+    report['coverage']['checked'] += 1
+    report['snap_offer_count'] = len(offers)
+    counts = report['package_counts']
+    counts['snap_no_offer'] = 0
+    for row in rows:
+        offer = offers.get(row['name'])
+        if offer:
+            row.update(state='review_required', candidate=offer[0], candidate_revision=offer[1],
+                       classification='unclassified', restart='unknown')
+        else:
+            row['state'] = 'snap_no_offer'
+        counts['update_unknown'] -= 1
+        counts[row['state']] += 1
+
+
 def snap_changes(text):
     """Keep structured local evidence only. Summaries may contain private paths."""
     lines = text.strip().splitlines()
@@ -136,9 +190,9 @@ def review_summary(store):
     if not row:
         return None
     report = json.loads(row[0])
-    counts = report['package_counts']
     return dict(id=report['id'], collected=report['started_at'],
-                offers=counts['review_required'] if 'apt' in report['packages'] else None,
+                offers=sum(p['state'] == 'review_required' for p in report['packages']['apt'])
+                if 'apt' in report['packages'] else None, snap_offers=report.get('snap_offer_count'),
                 changed=report.get('offer_comparison', {}).get('changed'),
                 stale=(report.get('definitions') or {}).get('stale'),
                 issues=len(report['dpkg_issues']) if report.get('dpkg_issues') is not None else None,
@@ -170,7 +224,9 @@ def collect(store, runner=command, marker=Path('/run/reboot-required')):
         for row in rows:
             counts['installed'] += 1
             counts[row['state']] += 1
-        if backend != 'apt' and rows:
+        if backend == 'snap' and rows and store.setting('snap_checks', False) is True:
+            check_snap_offers(store, report, runner)
+        elif backend != 'apt' and rows:
             report['skipped'].append(dict(path=backend, reason='Installed versions only. Update availability unknown.'))
     if report['packages'].get('snap'):
         if any(store.setting(key, False) for key in ('emergency_stop', 'maintenance_mode')):
@@ -221,7 +277,7 @@ def collect(store, runner=command, marker=Path('/run/reboot-required')):
         report['skipped'].append(dict(path='clamav', reason=str(exc)))
     report['skipped'].append(dict(path='other software', reason='Standalone applications and other package managers are outside this inventory'))
     report['restart'] = 'requested' if marker.is_file() else 'unknown'
-    for key, message in [('review_required', 'cached update offers require review'),
+    for key, message in [('review_required', 'update offers require review'),
                          ('updater_unverified', 'packages lack a verified updater')]:
         if counts[key]:
             report['findings'].append(dict(kind=key, summary=f'{counts[key]} {message}'))

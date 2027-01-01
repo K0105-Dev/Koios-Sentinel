@@ -71,6 +71,7 @@ function SoftwareReview({item, inspect}) {
     <div className="queue-row"><div>
       <strong>{item.offers == null ? 'APT offers unavailable' : item.offers + ' cached APT offers for review'}</strong>
       {item.changed != null && <p>{item.changed} new or changed since the previous successful APT check.</p>}
+      {item.snap_offers != null && <p>Snap offers for review · {item.snap_offers}</p>}
       {item.issues == null ? <p>Package configuration unknown.</p> : item.issues > 0 &&
         <p>Debian package records needing attention · {item.issues}</p>}
       {item.stale == null ? <p>ClamAV definition age unknown.</p> : item.stale &&

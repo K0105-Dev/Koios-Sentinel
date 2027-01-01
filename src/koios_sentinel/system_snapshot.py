@@ -18,11 +18,11 @@ CHECKS = ('updates', 'firewall', 'encryption', 'administrators', 'startup')
 MAX_OUTPUT = 2 * 1024 * 1024
 
 
-def command(argv, timeout=10):
+def command(argv, timeout=10, *, merge_errors=False):
     """Fixed argv only; no shell, privilege escalation, refresh or install commands."""
     with tempfile.TemporaryFile() as output, tempfile.TemporaryFile() as errors:
         try:
-            result = subprocess.run(argv, stdout=output, stderr=errors, timeout=timeout,
+            result = subprocess.run(argv, stdout=output, stderr=output if merge_errors else errors, timeout=timeout,
                                     env=dict(os.environ, LC_ALL='C'), check=False)
         except (OSError, subprocess.TimeoutExpired) as exc:
             return {'ok': False, 'text': '', 'reason': type(exc).__name__}

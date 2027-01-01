@@ -21,8 +21,12 @@ class InventoryTests(unittest.TestCase):
         }
 
     def run_inventory(self):
-        def runner(argv):
-            if argv[:2] == ['snap', 'changes']:
+        def runner(argv, **kwargs):
+            if argv[0] == '/usr/bin/snap':
+                self.assertEqual(argv, ['/usr/bin/snap', 'refresh', '--list'])
+                self.assertEqual(kwargs, dict(merge_errors=True))
+                raw = self.outputs['offers']
+            elif argv[:2] == ['snap', 'changes']:
                 self.assertEqual(argv, ['snap', 'changes', '--abs-time'])
                 raw = self.outputs.get('history')
             else:
@@ -43,6 +47,30 @@ class InventoryTests(unittest.TestCase):
             self.assertNotIn(name, json.dumps(summary))
         with self.store.connect() as db:
             self.assertEqual(db.execute('SELECT state FROM reviews').fetchone()[0], 'pending')
+
+    def test_snap_checks_are_opt_in_and_separate_from_apt(self):
+        from koios_sentinel.inventory import review_summary
+        self.assertNotIn('snap_offer_count', self.run_inventory())
+        self.store.set_setting('snap_checks', True)
+        self.outputs['offers'] = 'Name Version Rev Size Publisher Notes\nsecret 2 15 1MB pub -'
+        report = self.run_inventory()
+        row = report['packages']['snap'][0]
+        self.assertEqual((row['candidate_revision'], row['classification']), ('15', 'unclassified'))
+        self.assertEqual(report['package_counts']['review_required'], 2)
+        self.assertEqual(review_summary(self.store)['offers'], 1)
+        self.assertEqual(review_summary(self.store)['snap_offers'], 1)
+        self.assertNotIn('secret', json.dumps(redacted(report)))
+        self.outputs['offers'] = 'All snaps up to date.'
+        report = self.run_inventory()
+        self.assertEqual(report['snap_offer_count'], 0)
+        self.assertEqual(redacted(report)['package_counts']['snap_no_offer'], 1)
+        for raw in [None, '', 'Name Version Rev Size Publisher Notes\nsecret 2 15 1MB pub -\nbad',
+                    'Name Version Rev Size Publisher Notes\nunknown 3 16 1MB pub -']:
+            self.outputs['offers'] = raw
+            report = self.run_inventory()
+            self.assertNotIn('snap_offer_count', report)
+            self.assertEqual(report['packages']['snap'][0]['state'], 'update_unknown')
+            self.assertIn('snap_offers', [s['path'] for s in report['skipped']])
 
     def test_snap_history_flags_errors_and_discards_summaries(self):
         stamp = '2026-12-31T15:28:52-08:00'

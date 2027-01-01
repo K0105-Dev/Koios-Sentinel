@@ -626,6 +626,9 @@ test('software review links to the inventory and filters changed offers', async 
     const response = await route.fetch();
     const report = await response.json();
     if (report.event_type === 'inventory') {
+      report.snap_offer_count = 1;
+      report.packages.snap = [{name:'snap-fixture',revision:'41',version:'1',state:'review_required',
+        candidate:'2',candidate_revision:'42',classification:'unclassified'}];
       report.snap_changes = [{id:'369',kind:'Automatic refresh',status:'Error',
         started:'2026-12-31T15:28:52-08:00',ready:'2026-12-31T15:29:01-08:00'}];
       report.offer_comparison = {changed:1};
@@ -645,6 +648,10 @@ test('software review links to the inventory and filters changed offers', async 
   const table=page.getByRole('table',{name:'Packages',exact:true});
   await expect(table.getByRole('row')).toHaveCount(2);
   await expect(table).toContainText('package-3');
+  await page.getByLabel('Update status').selectOption('review_required');
+  await page.getByLabel('Search packages').fill('snap-fixture');
+  await expect(table).toContainText('2 (rev 42)');
+  await expect(table.getByRole('button')).toHaveCount(0);
 });
 
 test('weekly package plan queues only the selected simulation', async ({page}) => {

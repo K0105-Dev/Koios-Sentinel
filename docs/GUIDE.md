@@ -456,7 +456,19 @@ Match a change ID with `snap tasks ID` locally to investigate. Package names
 and change summaries stay out of redacted exports. These records cannot
 establish whether an update is available.
 Standalone software, repository freshness and missing backends remain explicit
-gaps. No repository refresh, update installation or restart is performed.
+gaps. No update installation or restart is performed.
+
+**Optional Snap Store checks** are off by default. Run
+`koios-sentinel snap-checks on` to let manual and scheduled inventories
+use `snap refresh --list`. The system Snap client may share installed
+Snap metadata with the store. Use `koios-sentinel snap-checks status`
+to check this setting or `koios-sentinel snap-checks off` to disable it.
+Run `koios-sentinel inventory` for a new report. In **Software review**,
+open the report and filter by **Needs review** to see offered versions
+and revisions. Snap offers remain unclassified. Only APT offers have a
+simulation button. An explicit empty result means no offers were returned
+at collection time. Offline, ambiguous or incomplete responses leave the
+update status unknown.
 
 The Linux **Software review** panel links to the latest inventory, even
 after it leaves the recent report list. It shows cached APT offers, package

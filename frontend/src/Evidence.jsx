@@ -2,7 +2,7 @@ import React, {useState, useRef} from 'react';
 
 const states = {
   review_required: 'Needs review', updater_unverified: 'Updater unverified',
-  update_unknown: 'Update status unknown', no_cached_offer: 'No cached offer'
+  snap_no_offer: 'No Snap offer returned', update_unknown: 'Update status unknown', no_cached_offer: 'No cached offer'
 };
 
 export function Records({title, columns, rows}) {
@@ -46,7 +46,7 @@ export function Inventory({report, api, stopped}) {
   const rows = Object.entries(report.packages).flatMap(([source, packages]) => packages
     .filter(p => (!filter || p.state === filter || (filter === 'changed' && p.changed_offer)) && p.name.toLowerCase().includes(query.trim().toLowerCase()))
     .map(p => [p.name, source, p.architecture || p.branch || p.revision, p.version,
-      p.candidate, states[p.state], p.classification, p.restart,
+      p.candidate_revision ? p.candidate + ' (rev ' + p.candidate_revision + ')' : p.candidate, states[p.state], p.classification, p.restart,
       source === 'apt' && p.state === 'review_required' ?
         <button disabled={!!pending || stopped} aria-label={'Preview ' + p.name} onClick={() => simulate(p.name)}>Preview</button> : '—']));
   return <section aria-label="Software evidence">
@@ -65,7 +65,8 @@ export function Inventory({report, api, stopped}) {
     {report.snap_changes && <section aria-label="Snap history">
       <h3>Snap history</h3>
       <p>These changes come from snapd. Later attempts may have resolved earlier errors.
-        Update availability remains unknown.</p>
+        {report.snap_offer_count == null ? 'Update availability remains unknown.' :
+          'Snap offers for review · ' + report.snap_offer_count}</p>
       <Records title="Snap changes" columns={['ID','Change','Status','Started','Finished']}
         rows={report.snap_changes.map(c => [c.id,c.kind,c.status,new Date(c.started).toLocaleString(),
           c.ready ? new Date(c.ready).toLocaleString() : 'Pending'])}/>
@@ -83,7 +84,7 @@ export function Inventory({report, api, stopped}) {
       <select aria-label="Update status" value={filter} onChange={e => setFilter(e.target.value)}>
         <option value="">All packages</option>
         {report.offer_comparison && <option value="changed">New or changed offers ({report.offer_comparison.changed})</option>}
-        {Object.entries(states).map(([key, label]) => <option key={key} value={key}>{label} ({report.package_counts[key]})</option>)}
+        {Object.entries(states).filter(([key]) => report.package_counts[key] != null).map(([key, label]) => <option key={key} value={key}>{label} ({report.package_counts[key]})</option>)}
       </select>
     </div>
     <div ref={result}/>

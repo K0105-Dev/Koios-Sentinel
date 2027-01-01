@@ -914,3 +914,12 @@ one completed automatic refresh. Redacted output omitted the change rows.
 Fixtures covered a failed refresh, a pending one and malformed history.
 All 250 Python tests, 39 Chromium tests and Linux bundle checks passed.
 No store query or refresh ran. Available Snap updates remain unknown.
+
+### Optional Snap offer checks
+
+The installed Snap client queried a private fixture socket in a network
+namespace without external connectivity. Both an empty response and a
+new revision produced the expected inventory results. The fixture observed
+only GET requests to /v2/find?select=refresh. No live store check ran.
+The pilot setting remains off. All 251 Python tests, 39 Chromium tests
+and Linux bundle checks passed.
