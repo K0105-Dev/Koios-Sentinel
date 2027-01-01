@@ -51,6 +51,29 @@ class WatchdogTests(unittest.TestCase):
         self.assertEqual(check(self.store, missing)['Daily scan'], 'unavailable')
         self.assertEqual(self.store.reports(), [])
 
+    def test_systemd_retry_wait_is_not_worker_activity(self):
+        data = ('LoadState=loaded\nActiveState=activating\nSubState=auto-restart\n'
+                'InvocationID=' + 'a'*32 + '\nCPUUsageNSec=29930000')
+        with patch('koios_sentinel.watchdog.subprocess.run', return_value=CompletedProcess([], 0, data)) as run:
+            self.assertEqual(sample('koios-sentinel.service'), {'state': 'retry_pending'})
+            self.assertIn('SubState', run.call_args.args[0][-1])
+        for t in range(0, 960, 60):
+            self.assertEqual(self.tick(t, state='retry_pending'), 'retry_pending')
+        self.assertEqual(self.store.reports(), [])
+
+    def test_one_unavailable_sample_breaks_stall_evidence_without_rearming(self):
+        def missing(unit):
+            raise OSError()
+        for t in range(0, 300, 60):
+            self.tick(t)
+        check(self.store, missing, lambda: 300)
+        for t in range(360, 660, 60):
+            self.assertEqual(self.tick(t), 'running')
+        self.assertEqual(self.tick(660), 'suspected_stall')
+        check(self.store, missing, lambda: 720)
+        self.tick(780, state='failed')
+        self.assertEqual(len(self.store.reports()), 1)
+
     def test_unavailable_cpu_is_never_idle_evidence(self):
         data = 'LoadState=loaded\nActiveState=activating\nInvocationID=' + 'a'*32 + '\nCPUUsageNSec=[not set]'
         with patch('koios_sentinel.watchdog.subprocess.run', return_value=CompletedProcess([], 0, data)):

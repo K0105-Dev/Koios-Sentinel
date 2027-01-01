@@ -400,7 +400,10 @@ activation, a released lock permits a stale running record to be marked
 interrupted; a live worker's record is never reclaimed merely due to age.
 If another scanner holds the lock, the daily service logs the conflict and
 retries every 15 minutes until the lock clears or a pause is detected.
-A deferred attempt does not count toward pilot coverage.
+The watchdog shows `retry_pending` during the wait. Its five-minute
+stall check requires consecutive worker samples and starts over after
+a missed probe or retry delay. A deferred attempt does not count toward
+pilot coverage.
 
 The dashboard shows due dates and deferral reasons. Ordinary CLI/daily scans also
 observe emergency stop and maintenance mode during scanning. No update or repair

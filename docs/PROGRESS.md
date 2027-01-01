@@ -898,3 +898,11 @@ and returned 1 for the unchanged serial. No refresh ran. Tests cover
 advanced and regressed serials, stale and future timestamps, approvals,
 maintenance and dashboard rendering. All 247 Python tests, 39 browser
 tests and Linux bundle checks passed.
+
+### Watchdog during scheduled retries
+
+A temporary user service exited 75 and entered a three-second retry
+delay. The installed code previously classified the delay as running.
+The new probe reported retry_pending during the delay and running after
+restart. Unit tests cover a simulated 15-minute wait and gaps in sampling.
+All 249 Python tests and Linux bundle lifecycle checks passed.

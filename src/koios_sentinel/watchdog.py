@@ -15,7 +15,7 @@ STALL_SECONDS = 300
 
 def sample(unit):
     result = subprocess.run(['systemctl', '--user', 'show', unit,
-                             '--property=LoadState,ActiveState,InvocationID,CPUUsageNSec,Result'],
+                             '--property=LoadState,ActiveState,SubState,InvocationID,CPUUsageNSec,Result'],
                             capture_output=True, text=True, timeout=5, check=False)
     fields = dict(line.split('=', 1) for line in result.stdout.splitlines() if '=' in line)
     if fields.get('LoadState') == 'not-found':
@@ -25,6 +25,8 @@ def sample(unit):
     state = fields['ActiveState']
     if state == 'inactive':
         return {'state': 'idle'}
+    if state == 'activating' and fields.get('SubState') == 'auto-restart':
+        return {'state': 'retry_pending'}
     invocation = fields['InvocationID']
     if not re.fullmatch('[a-f0-9]{32}', invocation):
         raise ValueError('Missing invocation identity')
@@ -48,11 +50,13 @@ def check(store, probe=sample, clock=time.monotonic):
         try:
             current = probe(unit)
         except (OSError, ValueError, KeyError, subprocess.TimeoutExpired):
-            results[label] = 'unavailable'
-            continue
+            current = {'state': 'unavailable'}
         state = current['state']
         results[label] = state
-        if state in ('idle', 'uninstalled'):
+        if state in ('idle', 'uninstalled', 'retry_pending', 'unavailable'):
+            # Break the CPU sample chain but keep per-invocation alert deduplication.
+            with store.connect() as db:
+                db.execute('UPDATE watchdog SET cpu=NULL WHERE unit=? AND cpu IS NOT NULL', (unit,))
             continue
         invocation, cpu = current['invocation'], current.get('cpu')
         with store.connect() as db:
