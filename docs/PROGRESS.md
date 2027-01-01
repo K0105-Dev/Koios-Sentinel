@@ -711,3 +711,13 @@ failure and the second recorded none. The installed command with its normal
 ten-minute window returned zero reports and zero unverified rows in isolated
 state. All 211 Python tests and the Linux bundle lifecycle check passed.
 This covers systemd user services, not arbitrary application crashes.
+
+### Foreground application exit diagnostics
+
+The Linux watch-app command observes the direct child and records an
+unexpected exit through the incident, notification and review queues.
+The installed wheel detected SIGABRT from a disposable process with core
+dumps disabled, returned 134 and produced no dump. The fixture used private
+temporary state. All 214 Python tests and Linux bundle checks passed.
+Detached applications and programs started outside the wrapper remain
+outside this check. This host has no systemd crash collector.

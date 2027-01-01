@@ -255,7 +255,7 @@ class Incidents:
                     current=dict(step=current[0], result=current[1], recorded=current[2]) if current else None,
                     prior=[dict(step=step, worked=worked, total=count) for step, worked, count in prior])
 
-    def record(self, app, kind, dependency=None, source_id=None, service_fields=None):
+    def record(self, app, kind, dependency=None, source_id=None, service_fields=None, *, exit_status=None):
         if kind not in KINDS or not app or any(not isinstance(v, str) or not v.isprintable()
                 or not v.strip() or len(v) > 256 for v in (app, dependency) if v is not None):
             raise ValueError('Invalid incident type, application or dependency')
@@ -275,7 +275,15 @@ class Incidents:
             if 'journal_time' in service_fields:
                 facts['failure_time'] = service_fields['journal_time']
             facts.update(service_evidence(service_fields))
+        if kind == 'unexpected_exit' and exit_status is not None:
+            if exit_status < 0:
+                facts['main_signal'] = -exit_status
+            else:
+                facts['main_exit_status'] = exit_status
         group, explanation = correlation(app, kind, dependency, facts)
+        if kind == 'unexpected_exit' and exit_status is not None:
+            explanation = (f'Process terminated by signal {-exit_status}. ' if exit_status < 0 else
+                           f'Process returned exit code {exit_status}. This may be an expected result. ') + explanation
         grouping = json.dumps(group)
         report = self._observation(app, kind, dependency, facts)
         with self.store.connect() as db:

@@ -46,6 +46,12 @@ def notification_text(report, kind, device_alias='This device'):
     if report.get('event_type') == 'incident':
         from .incidents import SERVICE_RESULTS
         reason = report.get('evidence', {}).get('service_result')
+        if report.get('symptom') == 'unexpected_exit':
+            facts = report.get('evidence', {})
+            if type(facts.get('main_signal')) is int:
+                body += f"\nApplication terminated by signal {facts['main_signal']}."
+            elif type(facts.get('main_exit_status')) is int:
+                body += f"\nApplication returned code {facts['main_exit_status']}. This can be expected."
         if reason in SERVICE_RESULTS:
             body += '\n' + SERVICE_RESULTS[reason]
     if kind == 'rootcheck':

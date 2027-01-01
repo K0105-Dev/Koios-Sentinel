@@ -600,6 +600,30 @@ associated report is retained. A missing source generates one failed report
 per observed outage. Emergency stop suspends reads. The watcher keeps running
 during maintenance so urgent evidence can still be preserved.
 
+## Observe a foreground application
+
+Use a local label followed by the executable and its arguments. This example
+runs a program that deliberately returns code 1 and creates an incident.
+
+```sh
+koios-sentinel watch-app "Exit test" -- /usr/bin/false
+```
+
+Koios starts the requested program once with your usual permissions,
+terminal and file creation mask. It waits for that process only. Launchers
+that detach or hand work to an existing window can exit before the actual
+application. Choose programs where a nonzero exit usually indicates failure.
+For example, a search tool can return 1 simply because nothing matched.
+
+A nonzero exit or unexpected signal triggers local diagnostics. Repeated
+failures for the same incident share an alert. The command returns the
+program's code or 128 plus the terminating signal number. Successful exits
+and termination by SIGINT, SIGTERM, SIGHUP or SIGPIPE are quiet. Emergency
+stop suppresses diagnostics without terminating the program. Koios never
+restarts it. The local report includes the label and exit evidence, omitting
+arguments, output and crash dumps. Shell history and OS process listings
+can still expose command arguments.
+
 ## Linux service failure evidence
 
 The failed-services poll checks up to 100 failed user services. It records

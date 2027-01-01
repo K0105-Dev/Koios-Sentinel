@@ -49,6 +49,9 @@ def main(argv=None):
     report.add_argument('id')
     report.add_argument('--redacted', action='store_true')
     from .incidents import Incidents, KINDS
+    watch_app = commands.add_parser('watch-app', help='diagnose an unsuccessful foreground application exit')
+    watch_app.add_argument('alias', help='local application label')
+    watch_app.add_argument('program', nargs=argparse.REMAINDER, help='executable followed by its arguments')
     incident = commands.add_parser('diagnose', help='record a local failure and check for related incidents')
     incident.add_argument('application')
     incident.add_argument('symptom', choices=KINDS)
@@ -187,7 +190,7 @@ def main(argv=None):
     args = parser.parse_args(argv)
     if args.command in ('dashboard', 'desktop') and args.port > 65535:
         parser.error('port must be between 1 and 65535')
-    os.umask(0o077)
+    previous_mask = os.umask(0o077)
     try:
         if args.command == 'definition-drill':
             from .definition_drill import drill
@@ -202,6 +205,9 @@ def main(argv=None):
             print(json.dumps(drill(), indent=2))
             return 0
         store = Store(args.state_dir)
+        if args.command == 'watch-app':
+            from .application import watch
+            return watch(store, args.alias, args.program, umask=previous_mask)
         policy = Policy(store)
         if args.command == 'discovery-refresh':
             from .discovery import action, configure
