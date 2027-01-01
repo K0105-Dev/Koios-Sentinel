@@ -173,11 +173,18 @@ test('APT previews show dependencies and clear stale results', async ({page}) =>
   await page.route('**/api/update-preview', route => {
     const {package:name} = route.request().postDataJSON();
     if (name !== 'package-0') return route.fulfill({status:400,json:{error:'Package versions changed.'}});
-    return route.fulfill({json:{action:{target:name,parameters:{urgency:'unknown',restart:'unknown',
+    return route.fulfill({json:{report_id:'inventory',fingerprint:'exact',action:{target:name,parameters:{urgency:'unknown',restart:'unknown',
       recovery:'Review dependencies',changes:[{package:'dependency',installed:null,candidate:'3'}]}}}});
   });
   await page.getByRole('button', {name:'Preview package-0',exact:true}).click();
   await expect(page.getByRole('table',{name:'Proposed changes'})).toContainText('New package');
+  await page.route('**/api/update-request', route => {
+    expect(route.request().postDataJSON()).toEqual({report_id:'inventory',package:'package-0',fingerprint:'exact'});
+    return route.fulfill({json:{state:'pending',expires_at:'2027-01-01T00:05:00Z'}});
+  });
+  await page.getByRole('button',{name:'Queue for review'}).click();
+  await expect(page.getByText('Queued for review until', {exact:false})).toBeVisible();
+  await expect(page.getByRole('button',{name:'Queue for review'})).toHaveCount(0);
   await page.getByRole('button', {name:'Preview package-1',exact:true}).click();
   await expect(page.getByText('Package versions changed.')).toBeVisible();
   await expect(page.getByRole('region',{name:'Update preview'})).toHaveCount(0);

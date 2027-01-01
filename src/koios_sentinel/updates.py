@@ -142,7 +142,7 @@ def inventory_preview(policy, report_id, package):
     target = next(row for row in action.parameters['changes'] if row['package'] == package)
     if (target['installed'], target['candidate']) != (offer['version'], offer['candidate']):
         raise ValueError('Package versions changed. Collect a new inventory before reviewing.')
-    result = policy.preview(action)
+    result = dict(policy.preview(action), report_id=report_id)
     with store.connect() as db:
         policy._audit(db, 'update_simulated', details={'report_id': report_id, **result})
     return result
@@ -176,7 +176,7 @@ def inventory_definition_preview(policy, report_id, runner=command):
     daemon = updater_unit('clamav-freshclam.service', runner)
     timer = updater_unit('clamav-freshclam-once.timer', runner)
     job = updater_unit('clamav-freshclam-once.service', runner)
-    result = dict(policy.preview(action), freshclam={**daemon, 'timer': timer, 'job': job})
+    result = dict(policy.preview(action), report_id=report_id, freshclam={**daemon, 'timer': timer, 'job': job})
     with policy.store.connect() as db:
         policy._audit(db, 'definitions_reviewed', details={'report_id': report_id, **result})
     return result
@@ -289,3 +289,15 @@ def reviewed_updates(store, page):
         dict(id=identifier, reviewed=reviewed, target=target, count=count,
              fingerprint=fingerprint, last_check=checked)
         for identifier, reviewed, target, count, fingerprint, checked in rows])
+
+
+def queue_review(policy, report_id, fingerprint, package=None):
+    guard = policy.scan_controls()
+    if guard():
+        raise ValueError('Owner controls have paused review requests.')
+    current = (inventory_definition_preview(policy, report_id) if package is None
+               else inventory_preview(policy, report_id, package))
+    action = Action(**current['action'])
+    if action.fingerprint() != fingerprint:
+        raise ValueError('The plan changed. Preview it again before queueing.')
+    return policy.request(action, review_guard=guard)

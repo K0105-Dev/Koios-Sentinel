@@ -60,7 +60,7 @@ export function Inventory({report, api, stopped}) {
         Review definition refresh</button>}
       {definitionMode && pending && <p role="status">Checking local definitions…</p>}
       {definitionMode && error && <p role="alert">{error}</p>}
-      {preview?.freshclam && <DefinitionReview preview={preview} close={() => setPreview(null)}/>}
+      {preview?.freshclam && <DefinitionReview preview={preview} api={api} close={() => setPreview(null)}/>}
     </section>
     {report.dpkg_issues == null ? <p>Debian package configuration was not verified.</p> :
       report.dpkg_issues.length > 0 ? <section className="notice">
@@ -80,7 +80,7 @@ export function Inventory({report, api, stopped}) {
     <div ref={result}/>
     {!definitionMode && pending && <p role="status">Simulating {pending}…</p>}
     {!definitionMode && error && <p role="alert">{error}</p>}
-    {preview && !preview.freshclam && <UpdateReview preview={preview} close={() => setPreview(null)}/>}
+    {preview && !preview.freshclam && <UpdateReview preview={preview} api={api} close={() => setPreview(null)}/>}
     <Records key={filter+'|'+query} title="Packages" rows={rows}
       columns={['Package','Source','Arch / branch / revision','Installed','Candidate','Status','Classification','Restart','Simulation']}/>
   </section>;
@@ -210,7 +210,30 @@ export function ScanGaps({gaps}) {
   </>;
 }
 
-export function DefinitionReview({preview, close}) {
+function QueueReview({preview, api}) {
+  const [busy, setBusy] = useState(false);
+  const [result, setResult] = useState(null);
+  const [error, setError] = useState('');
+  if (!preview.report_id || !preview.fingerprint) return null;
+  async function queue() {
+    setBusy(true);
+    setError('');
+    const body = {report_id:preview.report_id, fingerprint:preview.fingerprint};
+    if (!preview.freshclam) body.package = preview.action.target;
+    try {
+      setResult(await api('update-request', {method:'POST',body:JSON.stringify(body)}));
+    } catch (e) { setError(e.message); }
+    finally { setBusy(false); }
+  }
+  return <div>
+    {result ? <p role="status">Queued for review until {new Date(result.expires_at).toLocaleString()}. See Activity log → Open requests.</p> :
+      <button disabled={busy} onClick={queue}>{busy ? 'Rechecking…' : 'Queue for review'}</button>}
+    <p>Queueing does not approve or install anything.</p>
+    {error && <p role="alert">{error}</p>}
+  </div>;
+}
+
+export function DefinitionReview({preview, close, api}) {
   const {freshclam, action, holds} = preview;
   const info = action.parameters;
   return <section aria-label="Definition refresh review" className="notice">
@@ -223,11 +246,12 @@ export function DefinitionReview({preview, close}) {
     <p>{info.risk} {info.restart} {info.recovery}</p>
     <p>Refreshing requires owner approval and fresh system authentication.</p>
     <ul>{holds.map(hold => <li key={hold}>{hold}</li>)}</ul>
+    <QueueReview key={preview.fingerprint} preview={preview} api={api}/>
     <button onClick={close}>Close review</button>
   </section>;
 }
 
-export function UpdateReview({preview, close}) {
+export function UpdateReview({preview, close, api}) {
   return <section aria-label="Update preview" className="notice">
       <h3>Simulated upgrade for {preview.action.target}</h3>
       <p>No packages were changed. Installation would require owner approval and fresh system authentication.</p>
@@ -238,6 +262,7 @@ export function UpdateReview({preview, close}) {
           c.installed == null ? 'Not applicable' : c.archive?.state === 'matched' ?
             <details><summary>Matched ({c.archive.architecture})</summary><code>{c.archive.sha256}</code></details> :
             c.archive?.state === 'missing' ? 'Missing' : 'Unverified'])}/>
+      <QueueReview key={preview.fingerprint} preview={preview} api={api}/>
       <button onClick={close}>Close preview</button>
     </section>;
 }

@@ -127,8 +127,8 @@ export default function Ask({data, api, inspect, clearReport}) {
       <article key={time.getTime()}><strong>{prompt}</strong><p>{text}</p>
         {report && <button onClick={() => inspect(report.id)}>Open report · {date(report.started_at)}</button>}
         {index === 0 && preview && (preview.freshclam ?
-          <DefinitionReview preview={preview} close={() => setPreview(null)}/> :
-          <UpdateReview preview={preview} close={() => setPreview(null)}/>)}
+          <DefinitionReview preview={preview} api={api} close={() => setPreview(null)}/> :
+          <UpdateReview preview={preview} api={api} close={() => setPreview(null)}/>)}
         <small>Answered {date(time)}</small>
       </article>)}</div>
   </section>;

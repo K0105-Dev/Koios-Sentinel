@@ -125,13 +125,20 @@ class Policy:
         return {**decision, 'action': asdict(action), 'fingerprint': action.fingerprint(),
                 'holds': holds, 'executable': False}
 
-    def request(self, action, ttl_seconds=300):
+    def request(self, action, ttl_seconds=300, *, review_guard=None):
         if type(ttl_seconds) is not int or not 1 <= ttl_seconds <= 900:
             raise ValueError('Approval expiry must be between 1 and 900 seconds')
         now = datetime.now(timezone.utc)
         request_id = str(uuid.uuid4())
         preview = self.preview(action)
         with self.store.connect() as db:
+            db.execute('BEGIN IMMEDIATE')
+            if review_guard is not None:
+                if review_guard():
+                    raise ValueError('Owner controls interrupted the review. Preview again.')
+                if db.execute("SELECT 1 FROM action_requests WHERE fingerprint=? AND state='pending' AND expires_at>?",
+                              (action.fingerprint(), utcnow())).fetchone():
+                    raise ValueError('This plan is already queued. See Activity log.')
             db.execute('INSERT INTO action_requests VALUES (?, ?, ?, ?, ?, ?, ?, NULL)',
                        (request_id, now.isoformat(), (now + timedelta(seconds=ttl_seconds)).isoformat(),
                         action.fingerprint(), action.canonical(), preview['level'], 'pending'))

@@ -802,3 +802,10 @@ versions. The result shows package configuration gaps and reboot evidence.
 All 229 Python tests, 34 browser tests and Linux bundle checks passed. The
 installed dashboard API passed its authentication, pause, stale fingerprint
 and read-only verification test. The browser test used a partial-match fixture.
+
+### Queue reviewed updates from the dashboard
+
+The inventory and Ask Koios previews can now queue an APT or ClamAV
+review request. The server rechecks the plan fingerprint and rejects
+duplicates and intervening pauses. All 230 Python tests and 34 browser
+tests passed. Installation remains disabled.

@@ -48,6 +48,39 @@ class DashboardTests(unittest.TestCase):
         self.assertEqual(status, 200)
         self.assertEqual(json.loads(body)['outstanding'], 0)
 
+    def test_queue_revalidates_before_recording_only_one_pending_review(self):
+        from unittest.mock import patch
+        from koios_sentinel.policy import Action
+        from koios_sentinel.updates import inventory_preview
+        from koios_sentinel.inventory import collect
+        packages = 'Listing...\napp/now 1 amd64 [installed,upgradable to: 2]\n'
+        report = collect(self.store, lambda argv: dict(ok=argv[0] == 'apt', text=packages))
+        policy = self.server.policy
+        action = Action('install_update', 'app', dict(adapter='apt_simulation',
+            simulation_only=True, changes=[dict(package='app', installed='1', candidate='2')]),
+            'Test plan', requires_elevation=True)
+        data = dict(report_id=report['id'], package='app', fingerprint=action.fingerprint())
+        def post(auth=True, **extra):
+            return self.request('/api/update-request', auth=auth, method='POST',
+                headers={'Content-Type':'application/json'}, data=json.dumps(data | extra).encode())[:2]
+        self.assertEqual(post(False)[0], 401)
+        self.assertEqual(post(approve=True)[0], 400)
+        with patch('koios_sentinel.updates.apt_preview', return_value=action):
+            self.assertEqual(inventory_preview(policy, report['id'], 'app')['report_id'], report['id'])
+            self.assertEqual(post(fingerprint='stale')[0], 400)
+            self.assertEqual(policy.open_requests()['total'], 0)
+            status, body = post()
+            self.assertEqual(status, 200)
+            self.assertEqual(json.loads(body)['state'], 'pending')
+            self.assertIn(b'already queued', post()[1])
+            self.assertEqual(policy.open_requests()['total'], 1)
+        def interrupted(*args):
+            policy.control('maintenance_mode', True)
+            policy.control('maintenance_mode', False)
+            return action
+        with patch('koios_sentinel.updates.apt_preview', side_effect=interrupted):
+            self.assertIn(b'interrupted', post()[1])
+
     def test_definition_review(self):
         from unittest.mock import patch
         from koios_sentinel.inventory import collect
@@ -83,6 +116,11 @@ class DashboardTests(unittest.TestCase):
             self.assertEqual(result['freshclam']['timer'], {'state':'active', 'startup':'enabled'})
             self.assertNotIn('result', result['freshclam']['job'])
             self.assertEqual(self.server.policy.history()[0]['event'], 'definitions_reviewed')
+            payload = dict(report_id=report['id'], fingerprint=result['fingerprint'])
+            status, queued, _ = self.request('/api/update-request', method='POST',
+                headers={'Content-Type':'application/json'}, data=json.dumps(payload).encode())
+            self.assertEqual(status, 200)
+            self.assertEqual(json.loads(queued)['action']['operation'], 'refresh_definitions')
             version = version.replace('/123/', '/124/')
             self.assertIn(b'Definitions changed', post()[1])
             self.store.set_setting('emergency_stop', True)
