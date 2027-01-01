@@ -1,4 +1,5 @@
 """Read package metadata without launching an updater or installing software."""
+import json
 from pathlib import Path
 import re
 
@@ -86,6 +87,43 @@ BACKENDS = {
 }
 
 
+def compare_offers(store, report):
+    if 'apt' not in report['packages']:
+        return
+    with store.connect() as db:
+        previous = db.execute("""SELECT started_at, json_extract(body,'$.packages.apt')
+            FROM reports WHERE json_extract(body,'$.event_type')='inventory'
+            AND json_type(body,'$.packages.apt')='array' AND started_at < ?
+            ORDER BY started_at DESC, rowid DESC LIMIT 1""", (report['started_at'],)).fetchone()
+    if not previous:
+        return
+    known = {(p['name'], p.get('architecture'), p['version'], p.get('candidate'))
+             for p in json.loads(previous[1]) if p['state'] == 'review_required'}
+    changed = 0
+    for row in report['packages']['apt']:
+        if row['state'] == 'review_required':
+            row['changed_offer'] = (row['name'], row['architecture'], row['version'], row['candidate']) not in known
+            changed += int(row['changed_offer'])
+    report['offer_comparison'] = dict(previous=previous[0], changed=changed)
+
+
+def review_summary(store):
+    """Keep review work visible even when newer events fill the history page."""
+    with store.connect() as db:
+        row = db.execute("""SELECT body FROM reports WHERE json_extract(body,'$.event_type')='inventory'
+            ORDER BY started_at DESC, rowid DESC LIMIT 1""").fetchone()
+    if not row:
+        return None
+    report = json.loads(row[0])
+    counts = report['package_counts']
+    return dict(id=report['id'], collected=report['started_at'],
+                offers=counts['review_required'] if 'apt' in report['packages'] else None,
+                changed=report.get('offer_comparison', {}).get('changed'),
+                stale=(report.get('definitions') or {}).get('stale'),
+                issues=len(report['dpkg_issues']) if report.get('dpkg_issues') is not None else None,
+                restart=report.get('restart'), gaps=len(report['skipped']))
+
+
 def collect(store, runner=command, marker=Path('/run/reboot-required')):
     report = new_report('inventory', [*BACKENDS, 'dpkg', 'clamav'], 'checks')
     report['coverage']['discovered'] = len(report['scope'])
@@ -149,6 +187,7 @@ def collect(store, runner=command, marker=Path('/run/reboot-required')):
             report['findings'].append(dict(kind=key, summary=f'{counts[key]} {message}'))
     if report['restart'] == 'requested':
         report['findings'].append(dict(kind='restart', summary='System reboot marker is present'))
+    compare_offers(store, report)
     finish_report(report)
     store.save(report)
     store.prune()

@@ -65,6 +65,22 @@ function Discovery({disabled, onReport}) {
   </details>;
 }
 
+function SoftwareReview({item, inspect}) {
+  return <section className="panel" aria-label="Software review">
+    <div className="panel-heading"><h2>Software review</h2><span>{date(item.collected)}</span></div>
+    <div className="queue-row"><div>
+      <strong>{item.offers == null ? 'APT offers unavailable' : item.offers + ' cached APT offers for review'}</strong>
+      {item.changed != null && <p>{item.changed} new or changed since the previous successful APT check.</p>}
+      {item.issues == null ? <p>Package configuration unknown.</p> : item.issues > 0 &&
+        <p>Debian package records needing attention · {item.issues}</p>}
+      {item.stale == null ? <p>ClamAV definition age unknown.</p> : item.stale &&
+        <p className="danger-text">ClamAV definitions were older than 48 hours.</p>}
+      {item.restart === 'requested' && <p>System reboot requested.</p>}
+      {item.gaps > 0 && <small>Coverage gaps · {item.gaps}</small>}
+    </div><button onClick={() => inspect(item.id)}>Review software</button></div>
+  </section>;
+}
+
 function IncidentEvidence({report, disabled, onReport}) {
   const facts = report.evidence;
   const [busy,setBusy] = useState(false);
@@ -237,6 +253,8 @@ function App() {
         <div><span>URGENT REPORTS</span><strong className={urgent ? 'danger-text' : ''}>{urgent}</strong><small>Among the latest 100 reports</small></div>
         <div><span>AWAITING REVIEW</span><strong>{pending}</strong><small>{data?.status.cloud_review_enabled ? 'Pending or waiting to retry' : 'Stored locally until configured'}</small></div>
       </section>
+      {tab === 'scans' && data?.status.software_review &&
+        <SoftwareReview item={data.status.software_review} inspect={inspect}/>}
       {tab === 'scans' && data?.status.diagnostics_available && <Discovery disabled={data.status.emergency_stop} onReport={async id => {await refresh(); await inspect(id);}}/>}
       {tab === 'scans' && data?.jobs.integrity_watchers?.length > 0 &&
         <section className="panel" aria-label="Integrity watchers"><div className="panel-heading"><h2>Integrity watchers</h2></div>

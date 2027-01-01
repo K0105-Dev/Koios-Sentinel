@@ -24,6 +24,8 @@ class Store:
                 CREATE TABLE IF NOT EXISTS reports (
                     id TEXT PRIMARY KEY, started_at TEXT NOT NULL,
                     status TEXT NOT NULL, severity TEXT NOT NULL, body TEXT NOT NULL);
+                CREATE INDEX IF NOT EXISTS inventory_history ON reports(started_at)
+                    WHERE json_extract(body,'$.event_type')='inventory';
                 CREATE TABLE IF NOT EXISTS application_timeouts (
                     app TEXT NOT NULL, dependency TEXT NOT NULL, observed TEXT NOT NULL,
                     PRIMARY KEY(app, dependency));

@@ -618,3 +618,24 @@ test('reviewed plans verify the selected fingerprint and show incomplete configu
   await expect(panel).toContainText('needs attention');
   await expect(panel).toContainText('System restart requested');
 });
+
+test('software review links to the inventory and filters changed offers', async ({page}) => {
+  await page.route('**/api/reports/*', async route => {
+    const response = await route.fetch();
+    const report = await response.json();
+    if (report.event_type === 'inventory') {
+      report.offer_comparison = {changed:1};
+      report.packages.apt[3].changed_offer = true;
+    }
+    await route.fulfill({response,json:report});
+  });
+  await page.goto('/#token=fixture-session');
+  const panel=page.getByRole('region',{name:'Software review'});
+  await expect(panel).toContainText('28 cached APT offers');
+  await expect(panel).toContainText('older than 48 hours');
+  await panel.getByRole('button',{name:'Review software'}).click();
+  await page.getByLabel('Update status').selectOption('changed');
+  const table=page.getByRole('table',{name:'Packages',exact:true});
+  await expect(table.getByRole('row')).toHaveCount(2);
+  await expect(table).toContainText('package-3');
+});

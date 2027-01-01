@@ -399,6 +399,15 @@ and require review. Snap and Flatpak checks cover installed versions only.
 Standalone software, repository freshness and missing backends remain explicit
 gaps. No repository refresh, update installation or restart is performed.
 
+The Linux **Software review** panel links to the latest inventory, even
+after it leaves the recent report list. It shows cached APT offers, package
+configuration issues, definition age warnings and reboot requests. Select
+**Review software** and filter by **New or changed offers** to see packages
+whose name, architecture, installed version or candidate differs from the
+previous successful APT check. The comparison skips unavailable APT readings.
+The first successful inventory establishes a baseline. Routine summaries
+stay in the dashboard without creating desktop alerts.
+
 The user inventory timer runs at 09:00 local time with up to 15 minutes of jitter
 and persistent catch-up. Stop and maintenance controls pause collection. Exit
 codes 1, 2 and 3 indicate partial coverage, failure and paused collection.

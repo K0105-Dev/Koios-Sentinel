@@ -809,3 +809,13 @@ The inventory and Ask Koios previews can now queue an APT or ClamAV
 review request. The server rechecks the plan fingerprint and rejects
 duplicates and intervening pauses. All 230 Python tests and 34 browser
 tests passed. Installation remains disabled.
+
+### Daily software review overview
+
+The Linux dashboard links directly to the last inventory and shows gaps,
+stale definitions, package configuration issues and cached offers. New
+inventories compare offers with the prior successful APT reading. The
+installed dashboard loaded the existing 227-offer inventory. The first
+comparison will appear after the next successful collection. All 231
+Python and 35 browser tests passed, along with the Linux bundle lifecycle
+and Windows ZIP fixture checks on Linux. Native Windows remains unverified.

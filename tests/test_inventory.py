@@ -85,3 +85,24 @@ class InventoryTests(unittest.TestCase):
         report = self.run_inventory()
         self.assertIsNone(report['definitions']['stale'])
         self.assertIn('clamav', [gap['path'] for gap in report['skipped']])
+
+    def test_review_summary_tracks_offers_across_coverage_gaps(self):
+        from koios_sentinel.inventory import review_summary
+        self.assertIsNone(review_summary(self.store))
+        first = self.run_inventory()
+        self.assertNotIn('offer_comparison', first)
+        self.assertEqual(review_summary(self.store)['offers'], 1)
+        apt = self.outputs['apt']
+        self.outputs['apt'] = None
+        self.run_inventory()
+        self.assertIsNone(review_summary(self.store)['offers'])
+        self.outputs['apt'] = apt
+        repeat = self.run_inventory()
+        self.assertEqual(repeat['offer_comparison'], dict(previous=first['started_at'], changed=0))
+        self.outputs['apt'] = apt.replace('to: 2', 'to: 3') + '\nnew/now 1 amd64 [installed,upgradable to: 4]'
+        changed = self.run_inventory()
+        summary = review_summary(self.store)
+        self.assertEqual((summary['offers'], summary['changed']), (2, 2))
+        self.assertNotIn('private', json.dumps(summary))
+        self.assertNotIn('offer_comparison', redacted(changed))
+        self.assertTrue(changed['packages']['apt'][0]['changed_offer'])

@@ -44,7 +44,7 @@ export function Inventory({report, api, stopped}) {
   const [query, setQuery] = useState('');
   const [filter, setFilter] = useState(report.package_counts.review_required ? 'review_required' : '');
   const rows = Object.entries(report.packages).flatMap(([source, packages]) => packages
-    .filter(p => (!filter || p.state === filter) && p.name.toLowerCase().includes(query.trim().toLowerCase()))
+    .filter(p => (!filter || p.state === filter || (filter === 'changed' && p.changed_offer)) && p.name.toLowerCase().includes(query.trim().toLowerCase()))
     .map(p => [p.name, source, p.architecture || p.branch || p.revision, p.version,
       p.candidate, states[p.state], p.classification, p.restart,
       source === 'apt' && p.state === 'review_required' ?
@@ -74,6 +74,7 @@ export function Inventory({report, api, stopped}) {
       <input type="search" aria-label="Search packages" placeholder="Search packages" value={query} onChange={e => setQuery(e.target.value)}/>
       <select aria-label="Update status" value={filter} onChange={e => setFilter(e.target.value)}>
         <option value="">All packages</option>
+        {report.offer_comparison && <option value="changed">New or changed offers ({report.offer_comparison.changed})</option>}
         {Object.entries(states).map(([key, label]) => <option key={key} value={key}>{label} ({report.package_counts[key]})</option>)}
       </select>
     </div>

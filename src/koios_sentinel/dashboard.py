@@ -90,10 +90,13 @@ class Handler(BaseHTTPRequestHandler):
                 return
             store = self.server.store
             if path == '/api/status':
+                if self.server.defender_state is None:
+                    from .inventory import review_summary
                 flags = self.server.policy.control_snapshot()
                 epochs = {key: flags.get(key + '_epoch', 'legacy') for key in ('emergency_stop', 'maintenance_mode')
                           if flags.get(key)} if self.server.defender_state is None else None
                 self.send_body(200, {'mode': 'observation', 'defender_controls': self.server.defender_state is not None,
+                    'software_review': review_summary(store) if self.server.defender_state is None else None,
                     'diagnostics_available': self.server.defender_state is None,
                     'emergency_stop': ((self.server.defender_state / 'stopped').exists()
                         if self.server.defender_state is not None else flags.get('emergency_stop', False)),
