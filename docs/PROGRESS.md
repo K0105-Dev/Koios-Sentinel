@@ -1022,3 +1022,13 @@ revalidation and the move boundary, including unchanged content, original
 permissions and an empty destination. Run
 `.venv/bin/python tests/vault_mount_acceptance.py` with Bubblewrap.
 All 259 Python tests and Linux bundle checks passed.
+
+### Separate ClamAV authentication checks
+
+An isolated polkit daemon loaded both packaged actions and denied
+non-session checks. A private authority verified timeout, stop and
+denial for each action. The installed CLI adapter used the local
+ClamAV version and recorded cancellation in a disposable review.
+All 261 Python tests and Linux bundle checks passed. No system policy
+was registered. Successful interactive authentication is still unverified
+and these checks cannot install software or definitions.

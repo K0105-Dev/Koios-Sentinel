@@ -6,7 +6,7 @@ import unittest
 from unittest.mock import Mock, patch
 from xml.etree import ElementTree
 
-from koios_sentinel.auth_check import ACTION, challenge, check
+from koios_sentinel.auth_check import ACTION, DEFINITIONS, challenge, check
 from koios_sentinel.policy import Action, Policy
 from koios_sentinel.store import Store
 
@@ -49,6 +49,31 @@ class AuthTests(unittest.TestCase):
         result = check(self.policy, *second, lambda *_:True, auth, Mock(side_effect=[self.action, changed]))
         self.assertEqual(result['state'], 'changed')
 
+    def test_definition_review_uses_distinct_policy_and_rechecks_after_prompt(self):
+        action = Action('refresh_definitions', 'ClamAV system definitions',
+                        dict(adapter='clamav_definition_review', simulation_only=True, installed='old'),
+                        'Review definitions', requires_elevation=True)
+        req = self.policy.request(action)
+        with patch('koios_sentinel.updates.definition_preview', return_value=action):
+            self.policy.decide(req['id'], req['fingerprint'], True)
+        auth = Mock(return_value='checked')
+        with patch('koios_sentinel.auth_check.definition_preview', side_effect=[action, action, self.action]):
+            result = check(self.policy, req['id'], req['fingerprint'], lambda *_: True, auth)
+        self.assertEqual(auth.call_args.kwargs['action_id'], DEFINITIONS)
+        self.assertEqual(result['state'], 'changed')
+        self.assertFalse(result['executable'])
+        with self.assertRaises(ValueError):
+            check(self.policy, req['id'], req['fingerprint'], Mock(), auth)
+        auth.assert_called_once()
+
+    def test_changed_while_reading_plan_skips_authentication(self):
+        auth = Mock()
+        args = self.approved()
+        changed = Action('install_update', 'other', {}, 'Changed')
+        result = check(self.policy, *args, lambda *_: True, auth, Mock(side_effect=[self.action, changed]))
+        self.assertEqual(result['state'], 'changed')
+        auth.assert_not_called()
+
     def test_control_epoch_and_wrong_fingerprint(self):
         args = self.approved()
         with self.assertRaises(ValueError):
@@ -63,7 +88,7 @@ class AuthTests(unittest.TestCase):
 
     def test_stop_during_challenge_blocks_result_after_resume(self):
         args = self.approved()
-        def interrupt(remaining, active):
+        def interrupt(remaining, active, action_id):
             self.assertTrue(active())
             self.policy.control('emergency_stop', True)
             self.policy.control('emergency_stop', False)
@@ -75,10 +100,12 @@ class AuthTests(unittest.TestCase):
 
     def test_policy_and_noninteractive_checks(self):
         path = Path(__file__).resolve().parents[1] / 'packaging/linux/org.koios.sentinel.policy'
-        rule = ElementTree.parse(path).find('action')
-        self.assertEqual(rule.get('id'), ACTION)
-        self.assertEqual({x.tag:x.text for x in rule.find('defaults')},
-                         dict(allow_any='no', allow_inactive='no', allow_active='auth_admin'))
+        rules = ElementTree.parse(path).findall('action')
+        self.assertEqual([rule.get('id') for rule in rules], [ACTION, DEFINITIONS])
+        for rule in rules:
+            self.assertEqual({x.tag:x.text for x in rule.find('defaults')},
+                             dict(allow_any='no', allow_inactive='no', allow_active='auth_admin'))
+        self.assertEqual(challenge(lambda: 30, action_id='unknown'), 'policy_mismatch')
         defaults = 'implicit any: no\nimplicit inactive: no\nimplicit active: auth_admin\n'
         def res(code, text=''):
             return subprocess.CompletedProcess([], code, text)

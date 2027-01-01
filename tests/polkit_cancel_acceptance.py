@@ -29,7 +29,7 @@ def handle(conn, sender, path, interface, method, params, invocation):
     if method == 'CheckAuthorization':
         subject, action, details, flags, token = params.unpack()
         assert subject[0] == 'unix-process' and subject[1]['pid'] == os.getpid()
-        assert action == 'org.koios.sentinel.check-apt' and flags == 1 and not details
+        assert action == expected and flags == 1 and not details
         assert token and token not in tokens
         pending[sender, token] = invocation
         if mode == 'stop':
@@ -47,11 +47,12 @@ def handle(conn, sender, path, interface, method, params, invocation):
 bus.register_object(PATH, Gio.DBusNodeInfo.new_for_xml(xml).interfaces[0], handle, None, None)
 start = Path('/proc/self/stat').read_text().rsplit(')',1)[1].split()[19]
 helper = Path(__file__).resolve().parents[1] / 'src/koios_sentinel/polkit_prompt.py'
-for mode in ('stop', 'timeout', 'deny'):
-    with subprocess.Popen(['/usr/bin/python3','-I',str(helper),f'{os.getpid()},{start},{os.getuid()}',
-                           '0.4' if mode == 'timeout' else '5'], stdin=subprocess.PIPE,
-                          env={'DBUS_SYSTEM_BUS_ADDRESS':address,'LC_ALL':'C'}) as child:
-        loop.run()
-        assert child.wait(timeout=3) == (1 if mode == 'deny' else 3)
-assert not pending and len(set(tokens)) == 2
+for expected in ('org.koios.sentinel.check-apt', 'org.koios.sentinel.check-definitions'):
+    for mode in ('stop', 'timeout', 'deny'):
+        with subprocess.Popen(['/usr/bin/python3','-I',str(helper),f'{os.getpid()},{start},{os.getuid()}',
+                               '0.4' if mode == 'timeout' else '5', expected], stdin=subprocess.PIPE,
+                              env={'DBUS_SYSTEM_BUS_ADDRESS':address,'LC_ALL':'C'}) as child:
+            loop.run()
+            assert child.wait(timeout=3) == (1 if mode == 'deny' else 3)
+assert not pending and len(set(tokens)) == 4
 print('Private authority confirmed distinct cancellations on pipe closure and timeout, plus denial.')

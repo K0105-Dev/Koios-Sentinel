@@ -109,7 +109,7 @@ def main(argv=None):
     quarantine.add_argument('--request', action='store_true', help='record a review-only request')
     definitions = commands.add_parser('definition-preview', help='review local ClamAV definition refresh scope')
     definitions.add_argument('--request', action='store_true', help='record a review-only request')
-    auth = commands.add_parser('auth-check', help='exercise polkit for one approved APT simulation without installation')
+    auth = commands.add_parser('auth-check', help='test polkit for an approved APT or ClamAV review without installation')
     auth.add_argument('request_id')
     auth.add_argument('fingerprint')
     verify = commands.add_parser('update-verify', help='check installed packages or ClamAV definitions after review')

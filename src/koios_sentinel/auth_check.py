@@ -10,9 +10,10 @@ import time
 
 from .policy import Action
 from .scanner import utcnow
-from .updates import apt_preview
+from .updates import apt_preview, definition_preview
 
 ACTION = 'org.koios.sentinel.check-apt'
+DEFINITIONS = 'org.koios.sentinel.check-definitions'
 
 
 def invoke(argv, timeout):
@@ -20,10 +21,10 @@ def invoke(argv, timeout):
                           env={'LC_ALL': 'C', 'PATH': '/usr/bin:/bin'}, timeout=timeout, text=True)
 
 
-def interactive(identity, timeout, active):
+def interactive(identity, timeout, active, action_id=ACTION):
     helper = Path(__file__).with_name('polkit_prompt.py')
     deadline = time.monotonic() + timeout
-    with subprocess.Popen(['/usr/bin/python3', '-I', str(helper), identity, str(timeout)],
+    with subprocess.Popen(['/usr/bin/python3', '-I', str(helper), identity, str(timeout), action_id],
                           stdin=subprocess.PIPE, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
                           env={'LC_ALL':'C', 'PATH':'/usr/bin:/bin'}) as child:
         try:
@@ -47,10 +48,12 @@ def interactive(identity, timeout, active):
                 child.kill()
 
 
-def challenge(remaining, run=invoke, *, active=lambda: True, prompt=interactive):
+def challenge(remaining, run=invoke, *, active=lambda: True, prompt=interactive, action_id=ACTION):
     """Refuse implicit grants before and after the interactive check."""
+    if action_id not in (ACTION, DEFINITIONS):
+        return 'policy_mismatch'
     try:
-        info = run(['/usr/bin/pkaction', '--verbose', '--action-id', ACTION], 5)
+        info = run(['/usr/bin/pkaction', '--verbose', '--action-id', action_id], 5)
         if info.returncode:
             return 'policy_unavailable'
         defaults = re.findall(r'^\s*implicit (any|inactive|active):[ \t]+(\S+)$', info.stdout, re.M)
@@ -58,7 +61,7 @@ def challenge(remaining, run=invoke, *, active=lambda: True, prompt=interactive)
             return 'policy_mismatch'
         # Field 22 follows the parenthesized comm, which may itself contain spaces or ')'.
         start = int(Path('/proc/self/stat').read_text().rsplit(')', 1)[1].split()[19])
-        argv = ['/usr/bin/pkcheck', '--action-id', ACTION, '--process', f'{os.getpid()},{start},{os.getuid()}']
+        argv = ['/usr/bin/pkcheck', '--action-id', action_id, '--process', f'{os.getpid()},{start},{os.getuid()}']
         before = run(argv, 5).returncode
         if before != 2:
             return {0:'already_authorized', 1:'denied'}.get(before, 'unavailable')
@@ -67,7 +70,7 @@ def challenge(remaining, run=invoke, *, active=lambda: True, prompt=interactive)
             return 'expired'
         if not active():
             return 'cancelled'
-        code = prompt(argv[-1], timeout, active)
+        code = prompt(argv[-1], timeout, active, action_id)
         if isinstance(code, str):
             return code
         if code:
@@ -83,11 +86,20 @@ def check(policy, request_id, fingerprint, confirm, authenticate=challenge, simu
     controls = policy.scan_controls()
     request = policy.get(request_id)
     action = Action(**request['action'])
+    adapter = action.parameters.get('adapter')
+    if (action.operation, adapter) == ('install_update', 'apt_simulation'):
+        action_id = ACTION
+        def preview():
+            return simulate(action.target)
+    elif (action.operation, adapter) == ('refresh_definitions', 'clamav_definition_review'):
+        action_id = DEFINITIONS
+        preview = definition_preview
+    else:
+        raise ValueError('Choose an APT simulation or ClamAV definition review.')
     if (request['state'] != 'approved' or request['expired'] or request['level'] != 'administrative'
             or request['fingerprint'] != fingerprint or action.fingerprint() != fingerprint
-            or action.operation != 'install_update' or action.parameters.get('adapter') != 'apt_simulation'
             or action.parameters.get('simulation_only') is not True or controls()):
-        raise ValueError('Choose a current approved APT simulation with matching fingerprint and no pauses.')
+        raise ValueError('Choose a current approved update review with matching fingerprint and no pauses.')
     def remaining():
         return (datetime.fromisoformat(request['expires_at']) - datetime.now(timezone.utc)).total_seconds()
 
@@ -102,21 +114,23 @@ def check(policy, request_id, fingerprint, confirm, authenticate=challenge, simu
         if not valid(db) or db.execute("SELECT 1 FROM audit WHERE event='auth_check_started' AND request_id=?",
                                        (request_id,)).fetchone():
             raise ValueError('Check already attempted or no longer eligible. Create a new review.')
-        policy._audit(db, 'auth_check_started', request_id, dict(fingerprint=fingerprint))
+        policy._audit(db, 'auth_check_started', request_id, dict(fingerprint=fingerprint, policy=action_id))
     def active():
         with policy.store.connect() as db:
             return valid(db)
 
     outcome = 'cancelled'
     try:
-        if simulate(action.target).fingerprint() != fingerprint:
+        if preview().fingerprint() != fingerprint:
             outcome = 'changed'
         elif not controls() and remaining() > 0 and confirm(request['action'], remaining(), active):
             with policy.store.connect() as db:
                 eligible = valid(db)
-            if eligible:
-                outcome = authenticate(remaining, active=active)
-                if outcome == 'checked' and simulate(action.target).fingerprint() != fingerprint:
+            if eligible and preview().fingerprint() != fingerprint:
+                outcome = 'changed'
+            elif eligible and active():
+                outcome = authenticate(remaining, active=active, action_id=action_id)
+                if outcome == 'checked' and preview().fingerprint() != fingerprint:
                     outcome = 'changed'
     except (ValueError, OSError):
         outcome = 'unverified'
@@ -133,7 +147,7 @@ def check(policy, request_id, fingerprint, confirm, authenticate=challenge, simu
 
 def confirm_terminal(action, seconds, active):
     with open('/dev/tty', 'w') as output, open('/dev/tty', 'r') as input_stream:
-        print('Koios Sentinel administrator authentication test. No packages will be installed.', file=output)
+        print('Koios Sentinel administrator authentication test. No packages or definitions will be installed.', file=output)
         print(json.dumps(action, indent=2, ensure_ascii=True), file=output)
         print('Type Continue to test authentication or press Enter to deny. ', end='', flush=True, file=output)
         deadline = time.monotonic() + min(60, seconds)

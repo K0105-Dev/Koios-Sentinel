@@ -607,7 +607,12 @@ callers and requests administrator authentication for an active session.
 It uses [polkit's auth_admin setting](https://polkit.pages.freedesktop.org/polkit/polkit.8.html)
 without the retention option.
 
-After reviewing and approving an APT simulation, run
+The policy contains separate test actions for APT and ClamAV. If the test
+desktop has an older policy with only `org.koios.sentinel.check-apt`, it
+cannot perform `org.koios.sentinel.check-definitions` until the updated
+policy is registered. Koios never substitutes one action for the other.
+
+After approving an APT simulation or a ClamAV definition review, run
 `koios-sentinel auth-check REQUEST_ID FINGERPRINT` before the request
 expires. Read the target, reason and full plan on the controlling terminal.
 Press Enter to deny or type `Continue` to request a system authentication
@@ -616,7 +621,10 @@ own authentication agent should request it.
 
 The check consumes one attempt, even after dismissal or interruption.
 The terminal and agent steps each have a 60-second limit bounded by the
-review expiry. Koios repeats the simulation and checks pause controls.
+review expiry. Koios rechecks the APT simulation or installed definition
+version before showing the plan, again after Continue and after a successful
+authentication check. A changed fingerprint requires a new review.
+ClamAV checks read local data without fetching definitions.
 The interactive step uses system Python with PyGObject. The local worker
 checks for stop, maintenance, expiry or changed review details every
 quarter second while waiting. It closes a cancellation pipe on interruption.

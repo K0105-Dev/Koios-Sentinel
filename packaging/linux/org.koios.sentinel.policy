@@ -12,4 +12,13 @@
       <allow_active>auth_admin</allow_active>
     </defaults>
   </action>
+  <action id="org.koios.sentinel.check-definitions">
+    <description>Check administrator authentication for a ClamAV definition review</description>
+    <message>Koios Sentinel is testing administrator authentication. No antivirus definitions will be downloaded or installed.</message>
+    <defaults>
+      <allow_any>no</allow_any>
+      <allow_inactive>no</allow_inactive>
+      <allow_active>auth_admin</allow_active>
+    </defaults>
+  </action>
 </policyconfig>
