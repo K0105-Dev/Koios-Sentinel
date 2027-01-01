@@ -1,4 +1,5 @@
 """Local observation evidence. Reporting never changes policy."""
+from collections import Counter
 from datetime import datetime, timedelta
 import json
 import os
@@ -89,6 +90,25 @@ def catch_up_evidence(store):
         return None
 
 
+def gap_label(reason):
+    """Only fixed labels can enter pilot summaries. OS errors may include paths."""
+    if reason == 'Heuristics.Limits.Exceeded.MaxFileSize':
+        return 'File size limit'
+    if reason == 'Heuristics.Limits.Exceeded.MaxScanTime':
+        return 'Scan time limit'
+    if reason.startswith('Heuristics.Limits.'):
+        return 'Other scanner limits'
+    if reason.startswith('Heuristics.Encrypted.'):
+        return 'Encrypted'
+    if reason.startswith(('[Errno 13]', '[Errno 1]')):
+        return 'Access denied'
+    if reason.startswith(('symlink excluded', 'special file excluded', 'Excluded mount', 'unsupported ')):
+        return 'Excluded or unsupported'
+    if reason.startswith(('no scan result', 'scanner did not complete', 'enumeration stopped')):
+        return 'Missing results'
+    return 'Other'
+
+
 def pilot(store, today=None):
     today = today or datetime.now().date()
     first = today - timedelta(days=6)
@@ -109,6 +129,7 @@ def pilot(store, today=None):
             run['attempts'].append({
                 'id': r['id'], 'status': r['status'], 'checked': r['files_scanned'],
                 'discovered': r['files_discovered'], 'gaps': len(r['skipped']),
+                'gap_counts': dict(Counter(gap_label(item['reason']) for item in r['skipped']).most_common()),
                 'errors': len(r['errors']), 'findings': len(r['findings']),
                 'possible_false_alarms': possible, 'concerns': concerns,
                 'unreviewed': len(r['findings']) - possible - concerns,

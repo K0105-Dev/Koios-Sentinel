@@ -51,6 +51,11 @@ class PilotTests(unittest.TestCase):
                               status=status, severity='info', event_type='scan', files_scanned=1,
                               files_discovered=1, skipped=[], errors=[], findings=[], duration_seconds=2,
                               signature=dict(age_hours=3, stale=False), scope=['private-name'], **extra)
+                if identifier == 'paused':
+                    report['skipped'] = [dict(path='private-name', reason=reason) for reason in (
+                        'Heuristics.Limits.Exceeded.MaxFileSize', 'Heuristics.Limits.Exceeded.MaxFileSize',
+                        'Heuristics.Limits.Exceeded.MaxScanTime', '[Errno 13] Permission denied: private-name',
+                        'special file excluded', 'private-name')]
                 if invocation:
                     annotate(report, (invocation, root))
                 store.save(report)
@@ -64,6 +69,9 @@ class PilotTests(unittest.TestCase):
             summary = pilot(store, date(2026, 12, 30))
             self.assertEqual(summary['observed_days'], 1)
             self.assertIn('2026-12-30', summary['without_usable_scan'])
+            self.assertEqual(summary['days']['2026-12-28'][0][0]['gap_counts'], {
+                'File size limit': 2, 'Scan time limit': 1, 'Access denied': 1,
+                'Excluded or unsupported': 1, 'Other': 1})
             attempts = summary['days']['2026-12-29'][0]
             self.assertEqual(len(attempts), 2)
             self.assertEqual(attempts[-1]['usage'], {'cpu_usec': 2345, 'memory_peak_bytes': None})

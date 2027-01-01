@@ -172,6 +172,8 @@ export function Pilot({pilot, inspect}) {
         {attempts.map((a,i) => <div className="pilot-attempt" key={a.id}>
           <div><strong>Run {index+1} · {i ? 'Retry' : 'First attempt'} · {a.deferred ? 'Deferred' : a.status}</strong>
             <p>{a.checked} / {a.discovered} files checked · {a.gaps} gaps · {a.errors} errors · {a.findings} findings</p>
+            {a.gaps > 0 && a.gap_counts && <small>{Object.entries(a.gap_counts)
+              .map(([reason, count]) => reason + ' ' + count).join(' · ')}</small>}
             {a.findings > 0 && <small>{assessmentSummary(a)}</small>}
             <small>Definitions {a.signature_age_hours == null ? 'of unknown age' : a.signature_age_hours + 'h old'} · {a.duration_seconds}s elapsed</small>
             <small>Service CPU {a.usage?.cpu_usec == null ? 'unknown' : (a.usage.cpu_usec / 1e6).toFixed(2) + 's'} · Peak memory {a.usage?.memory_peak_bytes == null ? 'unknown' : (a.usage.memory_peak_bytes / 1048576).toFixed(1) + ' MiB'}</small>

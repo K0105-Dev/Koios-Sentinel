@@ -50,6 +50,10 @@ coverage gaps separately. Retries stay with the starting day. Service CPU and
 peak memory are cumulative for the invocation. Missing dates can predate
 installation. The count never switches on automatic changes.
 
+Each attempt groups gaps by cause. A skipped directory or special file can
+add a gap without adding a discovered file. Open the scan for individual
+paths and scanner messages.
+
 For the default Linux state directory, the pilot also reads the current
 user service and timer from systemd. While a daily scan runs, it shows the
 start time, cumulative CPU time and current memory when available. The

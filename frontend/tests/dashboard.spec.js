@@ -679,3 +679,17 @@ test('running daily service does not count as a usable report', async ({page}) =
   await expect(panel.getByRole('region',{name:'Daily service'})).toContainText('CPU time 3.2s');
   await expect(panel.getByText(/No daily report/)).toHaveCount(5);
 });
+
+test('daily pilot explains coverage gaps by cause', async ({page}) => {
+  await page.route('**/api/jobs', async route => {
+    const jobs = await (await route.fetch()).json();
+    const attempt = Object.values(jobs.pilot.days).flat(2)[0];
+    attempt.gaps = 4;
+    attempt.gap_counts = {'File size limit':3, 'Access denied':1};
+    await route.fulfill({json:jobs});
+  });
+  await page.goto('/#token=fixture-session');
+  await page.getByRole('button',{name:'Daily pilot'}).click();
+  await expect(page.getByRole('region',{name:'Daily pilot evidence'}))
+    .toContainText('File size limit 3 · Access denied 1');
+});

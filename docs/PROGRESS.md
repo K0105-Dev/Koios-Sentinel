@@ -883,3 +883,10 @@ retries scanner lock conflicts after 15 minutes. All 246 Python tests and
 the offline Linux bundle checks passed. A transient systemd oneshot with
 a two-second delay started twice after a simulated exit 75 and succeeded
 on its second start. The CLI lock test covered both pause controls.
+
+### Pilot coverage breakdown
+
+Both installed daily reports reconcile with the new fixed-label gap counts.
+Day two had 103 file size limits, one time limit, 23 access denials and
+two excluded special files. Scan limits and permissions are unchanged.
+All 246 Python tests, 38 Chromium tests and Linux bundle checks passed.
