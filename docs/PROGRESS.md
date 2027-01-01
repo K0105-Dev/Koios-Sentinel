@@ -774,3 +774,12 @@ tested AppArmor process and timestamp matching. A live AppArmor denial
 remains unverified. All 223 Python and 33 browser tests passed, along with
 Linux bundle lifecycle checks, nine installed application tests and the
 native CUPS and Samba failure fixture.
+
+### APT recovery evidence
+
+The installed preview accepted the empty dependency marker in the real
+acl simulation and matched cached prior archives for acl and libacl1.
+The decision fingerprint covers their metadata and SHA-256 digests.
+The preview remained administrative and non-executable. No APT changes
+were made. Archive authenticity and real system rollback remain unverified.
+All 226 Python tests, 33 browser tests and Linux bundle checks passed.

@@ -233,8 +233,11 @@ export function UpdateReview({preview, close}) {
       <p>No packages were changed. Installation would require owner approval and fresh system authentication.</p>
       <p>Urgency: {preview.action.parameters.urgency} · Restart: {preview.action.parameters.restart}</p>
       <p>{preview.action.parameters.recovery}</p>
-      <Records title="Proposed changes" columns={['Package','Installed','Candidate','Source','Classification']}
-        rows={preview.action.parameters.changes.map(c => [c.package,c.installed ?? 'New package',c.candidate,c.source,c.classification])}/>
+      <Records title="Proposed changes" columns={['Package','Installed','Candidate','Source','Classification','Prior archive']}
+        rows={preview.action.parameters.changes.map(c => [c.package,c.installed ?? 'New package',c.candidate,c.source,c.classification,
+          c.installed == null ? 'Not applicable' : c.archive?.state === 'matched' ?
+            <details><summary>Matched ({c.archive.architecture})</summary><code>{c.archive.sha256}</code></details> :
+            c.archive?.state === 'missing' ? 'Missing' : 'Unverified'])}/>
       <button onClick={close}>Close preview</button>
     </section>;
 }

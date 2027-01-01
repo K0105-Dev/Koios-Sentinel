@@ -433,11 +433,18 @@ test('Ask Koios uses only existing preview endpoints and clears failed previews'
     const payload = route.request().postDataJSON();
     expect(Object.keys(payload).sort()).toEqual(['package','report_id']);
     expect(payload.package).toBe('package-0');
-    return route.fulfill({json:{action:{target:payload.package,parameters:{changes:[]}}}});
+    return route.fulfill({json:{action:{target:payload.package,parameters:{changes:[
+      {package:payload.package, installed:'1',candidate:'2',archive:{state:'matched',architecture:'amd64',sha256:'a'.repeat(64)}},
+      {package:'dep',installed:'2',candidate:'3',archive:{state:'missing'}}
+    ]}}}});
   });
   await input.fill('Preview update for package-0');
   await input.press('Enter');
   await expect(panel).toContainText('Simulated upgrade for package-0');
+  const changes = panel.getByRole('table', {name:'Proposed changes'});
+  await expect(changes).toContainText('Missing');
+  await changes.getByText('Matched (amd64)').click();
+  await expect(changes.getByText('a'.repeat(64))).toBeVisible();
   await page.route('**/api/definition-preview', route => route.fulfill({status:400,json:{error:'Definitions changed.'}}));
   await panel.getByText('Preview definition refresh').click();
   await expect(panel).toContainText('Definitions changed.');

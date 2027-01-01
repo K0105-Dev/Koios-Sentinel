@@ -462,8 +462,17 @@ a simulation-only review request. APT runs with simulation and removal protectio
 The preview rejects unsupported transaction output, mismatched package counts,
 downgrades of the requested target and missing configuration steps.
 
+For up to 64 installed packages, Koios looks for the expected archive of
+each installed version in `/var/cache/apt/archives`. It checks package name,
+version and installed architecture against the archive metadata. Expand
+**Matched** in the dashboard to see the SHA-256 digest. **Missing** means
+the expected filename was absent. **Unverified** covers ambiguous metadata,
+unreadable files, symbolic links and archives beyond the 256 MiB total
+inspection budget. A match proves neither authenticity nor successful
+restoration. No package is downloaded or extracted into the system.
+
 An approval decision on this preview repeats the simulation and compares the
-transaction fingerprint. Changed or unavailable evidence invalidates the
+transaction fingerprint, including archive states and digests. Changed evidence invalidates the
 request. Use a new preview after invalidation. Denial skips the second probe.
 The decision records review only. No install, rollback or authentication runs.
 

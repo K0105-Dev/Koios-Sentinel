@@ -1,5 +1,10 @@
 """Observation-only APT transaction planning and exact preview revalidation."""
+import hashlib
+import os
+from pathlib import Path
 import re
+import stat
+import subprocess
 
 from .inventory import definitions, dpkg_issues
 from .policy import Action
@@ -7,6 +12,58 @@ from .system_snapshot import command
 
 PACKAGE = r'[a-z0-9][a-z0-9+.-]+(?::[a-z0-9-]+)?'
 VERSION = r'[0-9][a-zA-Z0-9.+:~_-]*'
+
+
+def cached_archives(changes, runner, directory=Path('/var/cache/apt/archives')):
+    """Identify prior-version archives without extracting or installing them."""
+    previous = [row for row in changes if row['installed'] is not None]
+    for row in previous:
+        row['archive'] = {'state': 'unverified'}
+    if not previous or len(previous) > 64:
+        return
+    query = runner(['/usr/bin/dpkg-query', '-W', '-f=${Package}\\t${Version}\\t${Architecture}\\n',
+                    *[row['package'] for row in previous]])
+    if not query['ok']:
+        return
+    installed = [line.split('\t') for line in query['text'].splitlines()]
+    budget = 256 * 1024 * 1024
+    for row in previous:
+        name, _, qualifier = row['package'].partition(':')
+        version = row['installed']
+        matches = [item[2] for item in installed if len(item) == 3 and item[:2] == [name, version]
+                   and re.fullmatch('[a-z0-9-]+', item[2]) and (not qualifier or qualifier == item[2])]
+        if len(matches) != 1:
+            continue
+        arch = matches[0]
+        path = directory / f"{name}_{version.replace(':', '%3a')}_{arch}.deb"
+        try:
+            fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+        except FileNotFoundError:
+            row['archive'] = {'state': 'missing'}
+            continue
+        except OSError:
+            continue
+        try:
+            before = os.fstat(fd)
+            if not stat.S_ISREG(before.st_mode) or before.st_size > budget:
+                continue
+            budget -= before.st_size
+            result = subprocess.run(['/usr/bin/dpkg-deb', '-f', f'/proc/self/fd/{fd}',
+                                     'Package', 'Version', 'Architecture'], pass_fds=(fd,),
+                                    env={'LC_ALL': 'C', 'PATH': '/usr/bin:/bin'}, capture_output=True, timeout=3)
+            expected = f'Package: {name}\nVersion: {version}\nArchitecture: {arch}\n'.encode()
+            if result.returncode or result.stdout != expected:
+                continue
+            with os.fdopen(fd, 'rb', closefd=False) as stream:
+                digest = hashlib.file_digest(stream, 'sha256').hexdigest()
+            after = os.fstat(fd)
+            if (before.st_ctime_ns == after.st_ctime_ns and
+                    os.path.samestat(after, path.lstat())):
+                row['archive'] = dict(state='matched', architecture=arch, sha256=digest)
+        except (OSError, subprocess.TimeoutExpired):
+            continue
+        finally:
+            os.close(fd)
 
 
 def apt_preview(package, runner=command):
@@ -37,6 +94,8 @@ def apt_preview(package, runner=command):
             summary = tuple(map(int, counts.groups()))
         if not line.startswith(('Inst ', 'Conf ', 'Remv ', 'Purg ')):
             continue
+        if line.startswith('Inst '):
+            line = line.removesuffix(' []')
         match = re.fullmatch(r'(Inst|Conf) (' + PACKAGE + r')(?: \[(' + VERSION +
                              r')\])? \((' + VERSION + r') ([^()]+)\)', line)
         if not match:
@@ -57,10 +116,11 @@ def apt_preview(package, runner=command):
     target = changes.get(package)
     if not target or target['installed'] != installed[0] or target['candidate'] != candidate[0]:
         raise ValueError('Target version differs from cached candidate or installed version')
+    cached_archives(list(changes.values()), runner)
     return Action('install_update', package, {
         'adapter': 'apt_simulation', 'changes': list(changes.values()),
         'restart': 'unknown', 'urgency': 'unknown',
-        'recovery': 'Prior versions recorded. Package availability and restoration are unverified.',
+        'recovery': 'Matched archives have the installed package name, version and architecture. Authenticity and restoration remain unverified.',
         'simulation_only': True,
     }, 'Review cached APT upgrade and dependency changes', requires_elevation=True,
         update_class='unclassified', disruptive=True, reversible=False)

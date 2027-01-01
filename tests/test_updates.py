@@ -1,11 +1,13 @@
 from pathlib import Path
+import hashlib
+import subprocess
 import tempfile
 import unittest
 from unittest.mock import patch
 
 from koios_sentinel.policy import Policy, classify
 from koios_sentinel.store import Store
-from koios_sentinel.updates import apt_preview
+from koios_sentinel.updates import apt_preview, cached_archives
 
 
 class UpdateTests(unittest.TestCase):
@@ -37,6 +39,47 @@ Conf app (2 stable [amd64])"""
         self.assertTrue(action.parameters['simulation_only'])
         self.assertEqual([r['installed'] for r in action.parameters['changes']], ['1', None])
         self.assertFalse(self.policy.preview(action)['executable'])
+
+    def test_empty_dependency_marker_only(self):
+        self.plan = self.plan.replace('Inst app [1] (2 stable [amd64])', 'Inst app [1] (2 stable [amd64]) []')
+        self.assertEqual(len(apt_preview('app', self.run_command).parameters['changes']), 2)
+        self.plan = self.plan.replace(' []', ' [unknown]')
+        with self.assertRaises(ValueError):
+            apt_preview('app', self.run_command)
+
+    def test_cache_requires_exact_metadata_and_binds_bytes(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            control = root / 'build/DEBIAN/control'
+            control.parent.mkdir(parents=True)
+            control.parent.chmod(0o755)
+            path = root / 'app_1%3a2_amd64.deb'
+            row = dict(package='app', installed='1:2')
+            def check():
+                cached_archives([row], lambda _: dict(ok=True, text='app\t1:2\tamd64\n'), root)
+                return row['archive']
+            self.assertEqual(check()['state'], 'missing')
+            path.symlink_to(control)
+            self.assertEqual(check()['state'], 'unverified')
+            path.unlink()
+            for name in ('other', 'app'):
+                control.write_text(f'Package: {name}\nVersion: 1:2\nArchitecture: amd64\n'
+                                   'Maintainer: Test <test@example.invalid>\nDescription: Fixture\n')
+                subprocess.run(['dpkg-deb', '--build', root / 'build', path], check=True, capture_output=True)
+                if name == 'other':
+                    self.assertEqual(check()['state'], 'unverified')
+            self.assertEqual(check(), dict(state='matched', architecture='amd64',
+                                           sha256=hashlib.sha256(path.read_bytes()).hexdigest()))
+
+    def test_changed_archive_digest_invalidates_review(self):
+        action = apt_preview('app', self.run_command)
+        archive = dict(state='matched', architecture='amd64', sha256='a'*64)
+        action.parameters['changes'][0]['archive'] = archive
+        req = self.policy.request(action)
+        archive['sha256'] = 'b'*64
+        with patch('koios_sentinel.updates.apt_preview', return_value=action):
+            decision = self.policy.decide(req['id'], req['fingerprint'], True)
+        self.assertEqual(decision['state'], 'invalidated')
 
     def test_changed_dependency_invalidates_and_cannot_be_reused(self):
         request = self.policy.request(apt_preview('app', self.run_command))
