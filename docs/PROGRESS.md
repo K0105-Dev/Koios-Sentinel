@@ -874,3 +874,12 @@ cancellation IDs, and a real private polkitd denied a non-session request.
 The installed helper passed the isolated denial check. All 245 Python
 tests and Linux bundle lifecycle checks passed. Actual desktop prompt
 closure and successful interactive authentication remain unverified.
+
+### Daily scan contention
+
+The second pilot day checked 1,000 of 1,104 discovered files and recorded
+129 coverage gaps and zero findings. The installed daily service now
+retries scanner lock conflicts after 15 minutes. All 246 Python tests and
+the offline Linux bundle checks passed. A transient systemd oneshot with
+a two-second delay started twice after a simulated exit 75 and succeeded
+on its second start. The CLI lock test covered both pause controls.

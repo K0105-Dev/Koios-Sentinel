@@ -10,6 +10,27 @@ from koios_sentinel.store import Store, redacted
 
 
 class PilotTests(unittest.TestCase):
+    def test_only_unpaused_daily_lock_conflicts_request_retry(self):
+        import os
+        from koios_sentinel.__main__ import main
+        from koios_sentinel.jobs import exclusive
+        from koios_sentinel.policy import Policy
+
+        self.addCleanup(os.umask, os.umask(0o077))
+        with tempfile.TemporaryDirectory() as tmp:
+            store = Store(Path(tmp))
+            policy = Policy(store)
+            args = ['--state-dir', tmp, 'scan', tmp]
+            with exclusive(store.directory / 'scan.lock'):
+                self.assertEqual(main(args), 3)
+                with patch('koios_sentinel.__main__.daily_context', return_value=('a'*32, Path(tmp))):
+                    self.assertEqual(main(args), 75)
+                    for key in ('maintenance_mode', 'emergency_stop'):
+                        policy.control(key, True)
+                        self.assertEqual(main(args), 3)
+                        policy.control(key, False)
+            self.assertEqual(pilot(store)['observed_days'], 0)
+
     def test_service_identity_and_scope(self):
         scope = [str(Path.home() / 'Downloads'), '/tmp', '/var/tmp']
         with patch.dict('os.environ', INVOCATION_ID='1'*32), patch.object(Path, 'read_text') as read:
@@ -121,7 +142,9 @@ class LiveServiceTests(unittest.TestCase):
         self.assertNotIn('private', json.dumps(current))
         self.assertNotIn('123456', json.dumps(current))
         self.assertIsNone(current['next_due'])
-        data = data.replace('activating', 'inactive').replace('MainPID=123456','MainPID=0').replace(
+        data = data.replace('SubState=start', 'SubState=auto-restart')
+        self.assertEqual(daily_service(run)['state'], 'retry pending')
+        data = data.replace('auto-restart', 'dead').replace('activating', 'inactive').replace('MainPID=123456','MainPID=0').replace(
             'NextElapseUSecRealtime=', 'NextElapseUSecRealtime=@1798790710')
         current = daily_service(run)
         self.assertEqual(current['state'], 'idle')

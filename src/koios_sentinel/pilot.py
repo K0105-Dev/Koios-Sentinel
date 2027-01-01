@@ -165,6 +165,8 @@ def daily_service(runner):
                and service.get('SubState') in ('start', 'running') and bool(metric('MainPID')))
     state = 'running' if running else {'inactive': 'idle', 'failed': 'failed',
              'deactivating': 'stopping'}.get(service.get('ActiveState'), 'unknown')
+    if service.get('SubState') == 'auto-restart':
+        state = 'retry pending'
     timer_state = timer.get('ActiveState')
     return dict(state=state, timer=timer_state if timer_state in ('active', 'inactive', 'failed') else 'unknown',
                 next_due=timestamp(timer.get('NextElapseUSecRealtime')) if timer_state == 'active' else None,

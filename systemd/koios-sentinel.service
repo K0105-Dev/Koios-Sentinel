@@ -18,6 +18,8 @@ MemoryMax=2G
 CPUQuota=50%
 TimeoutStartSec=3h
 SuccessExitStatus=1 2 3
+RestartForceExitStatus=75
+RestartSec=15min
 # Raw reports contain private paths; read them through the local CLI.
 StandardOutput=null
 StandardError=journal

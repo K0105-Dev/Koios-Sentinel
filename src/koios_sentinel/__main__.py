@@ -419,18 +419,21 @@ def main(argv=None):
                     pass
             return 0
         if args.command == 'scan':
+            context = daily_context(args.scanner, args.folders)
+            controls = policy.scan_controls()
             with (store.directory / 'scan.lock').open('a') as lock:
                 try:
                     fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
                 except BlockingIOError:
+                    if context and not controls():
+                        print('Daily scan deferred because another scan is running.', file=sys.stderr)
+                        return 75  # systemd retries this temporary failure
                     print('A scan is already running.', file=sys.stderr)
                     return 3
-                controls = policy.scan_controls()
                 if controls():
                     print('Scanning is paused by emergency stop or maintenance mode.', file=sys.stderr)
                     return 3
                 result = None
-                context = daily_context(args.scanner, args.folders)
                 next_control_check = 0
                 def scan_stop_reason():
                     nonlocal next_control_check

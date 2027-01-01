@@ -394,6 +394,10 @@ The service owns the scanner process group; SIGTERM requests cancellation.
 A process lock serializes workers with manual/daily scans. On the next worker
 activation, a released lock permits a stale running record to be marked
 interrupted; a live worker's record is never reclaimed merely due to age.
+If another scanner holds the lock, the daily service logs the conflict and
+retries every 15 minutes until the lock clears or a pause is detected.
+A deferred attempt does not count toward pilot coverage.
+
 The dashboard shows due dates and deferral reasons. Ordinary CLI/daily scans also
 observe emergency stop and maintenance mode during scanning. No update or repair
 authority is granted by enabling this observation schedule.
