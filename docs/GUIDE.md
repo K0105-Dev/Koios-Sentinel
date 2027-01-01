@@ -870,3 +870,16 @@ an interrupted result. Rerun the suite explicitly to collect new evidence.
 The local activity log retains progress and final summaries. Only the
 isolated fixtures receive synthetic approvals. Results do not enable
 changes, count toward daily scan coverage or prove live system recovery.
+
+## Missed daily scan test
+
+Run `.venv/bin/python tests/manager_restart_acceptance.py` on Linux with
+systemd user scopes, delegated cgroup v2, Bubblewrap namespace support,
+`/usr/bin/python3` and ClamAV with local definitions. Add `--record` to
+save a successful summary in the local audit log and pilot dashboard.
+
+The test stops an isolated user manager before an eight-second deadline,
+then starts a replacement after the deadline. It checks that one offline
+fixture scan completes and a third manager starts without repeating it.
+The test timer uses one-second accuracy and zero jitter. It leaves the
+desktop timer unchanged and contributes no days to the live pilot.

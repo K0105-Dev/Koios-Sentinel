@@ -548,3 +548,19 @@ test('daily pilot distinguishes interrupted recovery from untested checks', asyn
   await expect(drills).toContainText('not run');
   await expect(drills).toContainText('disposable copies');
 });
+
+test('manager restart evidence stays distinct from live pilot coverage', async ({page}) => {
+  await page.route('**/api/jobs', async route => {
+    const response = await route.fetch();
+    const jobs = await response.json();
+    jobs.pilot.catch_up_verification = {recorded_at:'2027-01-01T03:00:00Z', delay_seconds:0.65};
+    await route.fulfill({json:jobs});
+  });
+  await page.goto('/#token=fixture-session');
+  await page.getByRole('button',{name:'Daily pilot'}).click();
+  const check = page.getByRole('region',{name:'Missed-run catch-up'});
+  await expect(check).toContainText('One scan started 0.65s after restart');
+  await expect(check).toContainText('no duplicate');
+  await expect(check).toContainText('disposable timer');
+  await expect(page.getByText('1 of 7 days with a usable scan')).toBeVisible();
+});

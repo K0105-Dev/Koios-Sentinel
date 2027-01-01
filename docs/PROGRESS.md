@@ -95,7 +95,7 @@ The owner requested an audible alarm when the entire project is finished and ver
 - [x] Installed the wheel from 9605605 in the user application venv and enabled the persistent daily user timer on 30 December 2026. Scope includes Downloads, /tmp and /var/tmp. The installed service and timer passed systemd verification. The first manual service activation was observed running on AC. Confirm its stored report separately. The next timer activation was scheduled for 31 December at 00:07 PST. Cloud review remained disabled.
 - [ ] Check the installed wheel against subsequent source changes before rollout. The user installation is independent of the editable checkout.
 - [ ] Collect seven genuine daily reports and review coverage/resource use.
-- [ ] Verify a missed activation catches up after a real manager restart.
+- [x] Verify a missed activation catches up after a real manager restart. Tested with isolated systemd user managers. Physical reboot and suspend remain unverified.
 - [ ] Verify notifications for findings and repeated scan failures.
 - [ ] Verify live Codex response and isolation boundaries, then offline-to-online review recovery through the real provider.
 - [ ] Validate live weekly AC-only broad scans, battery transitions and eligible-job deferral; implementation and isolated/real-small-scope checks are complete.
@@ -681,3 +681,10 @@ stop between drills, incomplete verification and privacy. 206 Python tests
 passed. The first browser run timed out on weekly schedule rendering.
 All 31 browser tests passed on a separate rerun. Rebuilt both archives
 and passed Linux offline lifecycle and Windows ZIP viewer acceptance.
+
+### Missed daily scan verification
+
+The replacement manager started the fixture scan in 0.26 seconds. One file
+was checked and the next restart produced no duplicate. All 207 Python and
+32 browser tests passed, along with Linux bundle and Windows ZIP fixture
+checks on Linux. Native Windows validation remains open.

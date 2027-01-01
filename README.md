@@ -1,12 +1,11 @@
 # Koios Sentinel
 
-Koios Sentinel is a Linux desktop security assistant. It scans files with
-ClamAV, monitors selected files for changes and shows findings, coverage
-gaps and device health in a local dashboard.
+Koios scans files with ClamAV and monitors file changes on Linux. The local
+dashboard shows findings, skipped files and device health.
 
 ## Quick start
 
-From the repository root, use Python 3.14+ and ClamAV with current definitions.
+With Python 3.14+ and up-to-date ClamAV definitions, run from the repository root.
 
 ```sh
 python3 -m venv .venv
@@ -15,18 +14,10 @@ python3 -m venv .venv
 .venv/bin/koios-sentinel dashboard
 ```
 
-Open the private session link printed by the dashboard. Check **Report history**
-for findings and skipped files. An incomplete scan can still contain findings.
+Open the private link printed by the dashboard and check **Report history**.
 
-## Privacy and control
+Koios starts in observation mode. Reports stay local and normally expire after
+30 days. Scheduled scans and [ChatGPT reviews](docs/GUIDE.md#reviews-using-your-chatgpt-subscription)
+are opt-in. Reviews send redacted summaries using your ChatGPT sign-in without an API key.
 
-Koios starts in observation mode. Scheduled scans and cloud review are opt-in.
-Raw reports stay local and normally expire after 30 days. Optional Codex
-reviews use your ChatGPT sign-in and send redacted summaries. No API key is required.
-
-## Documentation
-
-- [Daily scans and pilot](docs/GUIDE.md#daily-observation-timer) · [File monitoring](docs/GUIDE.md#file-integrity-monitoring)
-- [ChatGPT reviews](docs/GUIDE.md#reviews-using-your-chatgpt-subscription) · [Privacy](docs/GUIDE.md#privacy-and-retention)
-- [Linux bundle](docs/GUIDE.md#linux-user-bundle) · [Windows preview](docs/GUIDE.md#windows-observation-preview-amd64)
-- [Operating guide](docs/GUIDE.md) · [Development progress](docs/PROGRESS.md)
+[Guide](docs/GUIDE.md) · [Linux bundle](docs/GUIDE.md#linux-user-bundle) · [Windows preview](docs/GUIDE.md#windows-observation-preview-amd64) · [Progress](docs/PROGRESS.md)

@@ -83,3 +83,22 @@ class PilotTests(unittest.TestCase):
                 self.assertEqual(db.execute('SELECT count(*) FROM action_requests').fetchone()[0], 0)
                 db.execute('DELETE FROM reports')
             self.assertEqual(finding_labels(store,'scan-id'), {})
+
+    def test_manager_restart_evidence_cannot_count_as_daily_scan(self):
+        from koios_sentinel.policy import Policy
+        with tempfile.TemporaryDirectory() as tmp:
+            store = Store(tmp)
+            policy = Policy(store)
+            self.assertIsNone(pilot(store)['catch_up_verification'])
+            result = dict(started='2027-01-01T00:00:00+00:00', missed=1798761597,
+                          restarted=1798761599, reports=1, managers=3, checked=1, duplicate=False)
+            with store.connect() as db:
+                policy._audit(db, 'isolated_manager_catch_up', details=result)
+            summary = pilot(store)
+            self.assertEqual(summary['catch_up_verification']['delay_seconds'], 1)
+            self.assertEqual(summary['observed_days'], 0)
+            for change in [dict(duplicate=True), dict(managers=1), dict(checked=0),
+                           dict(restarted=result['missed']), dict(started='invalid')]:
+                with store.connect() as db:
+                    policy._audit(db, 'isolated_manager_catch_up', details=result | change)
+                self.assertIsNone(pilot(store)['catch_up_verification'])

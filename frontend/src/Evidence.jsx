@@ -122,7 +122,15 @@ export function Pilot({pilot, inspect}) {
     <div className="panel-heading"><h2>{pilot.observed_days} of 7 days with a usable scan</h2></div>
     <p>Only daily service runs count. A partial scan counts if the final attempt checked files and was not deferred.
       Retries stay with the day the run began.</p>
-    <p>These results do not verify missed-run catch-up or enable automatic changes.</p>
+    <p>These results do not enable automatic changes.</p>
+    <section aria-label="Missed-run catch-up">
+      <h3>Missed-run catch-up</h3>
+      {pilot.catch_up_verification ? <>
+        <p>Isolated manager restart verified · {new Date(pilot.catch_up_verification.recorded_at).toLocaleString()}</p>
+        <p>One scan started {pilot.catch_up_verification.delay_seconds}s after restart. The next restart produced no duplicate.</p>
+        <small>The test used a disposable timer and one file. It does not confirm a catch-up on this device’s daily schedule.</small>
+      </> : <p>No verified manager restart test on record.</p>}
+    </section>
     <section aria-label="Recovery drills">
       <h3>Recovery drills</h3>
       {pilot.recovery ? <>

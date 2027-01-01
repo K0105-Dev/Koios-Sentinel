@@ -67,6 +67,28 @@ def label_finding(policy, report_id, finding, label, revision):
     return dict(label=label, revision=revision + 1)
 
 
+def catch_up_evidence(store):
+    """Keep the isolated acceptance check distinct from live service availability."""
+    with store.connect() as db:
+        if not db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='audit'").fetchone():
+            return None
+        row = db.execute("""SELECT time,details FROM audit WHERE event='isolated_manager_catch_up'
+                            ORDER BY sequence DESC LIMIT 1""").fetchone()
+    if not row:
+        return None
+    try:
+        evidence = json.loads(row[1])
+        started = datetime.fromisoformat(evidence['started'])
+        if (started.tzinfo is None or not 0 < evidence['missed'] < evidence['restarted'] <= started.timestamp()
+                or evidence['managers'] != 3 or evidence['reports'] != 1 or evidence['checked'] != 1
+                or evidence['duplicate'] is not False):
+            return None
+        return dict(recorded_at=row[0], started_at=started.isoformat(), missed=evidence['missed'],
+                    delay_seconds=round(started.timestamp() - evidence['restarted'], 2))
+    except (ValueError, TypeError, KeyError, OverflowError):
+        return None
+
+
 def pilot(store, today=None):
     today = today or datetime.now().date()
     first = today - timedelta(days=6)
@@ -106,4 +128,4 @@ def pilot(store, today=None):
     from .pilot_drill import evidence
     return {'days': days, 'recovery': evidence(store), 'observed_days': len(observed), 'finding_totals': totals,
             'without_usable_scan': [day for day in days if day not in observed],
-            'mode': 'observation', 'catch_up_verification': 'requires separate evidence'}
+            'mode': 'observation', 'catch_up_verification': catch_up_evidence(store)}
