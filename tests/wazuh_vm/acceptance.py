@@ -2,6 +2,7 @@
 import argparse
 import base64
 from contextlib import ExitStack
+from datetime import datetime, timezone
 import hashlib
 import json
 import os
@@ -40,8 +41,8 @@ def prepare(root, cache, pair):
     subprocess.run(['bash', Path(__file__).resolve().with_name('build.sh'), 'pair' if pair else 'single'], cwd=root, check=True)
 
 
-def offline_scan(root, data):
-    if data != b'first\nmodified\n':
+def offline_scan(root, data, expected):
+    if data != expected:
         raise ValueError('Unexpected lab contents')
     target = root / 'fixture.txt'
     target.write_bytes(data)
@@ -56,11 +57,13 @@ def offline_scan(root, data):
     print('Offline ClamAV scan of the guest file passed.')
 
 
-def launch(stack, root, image, link=None, output=subprocess.PIPE):
-    command = ['timeout', '75', 'qemu-system-x86_64', '-accel', 'kvm', '-cpu', 'host',
+def launch(stack, root, image, link=None, output=subprocess.PIPE, *, outage=False):
+    command = ['timeout', '100', 'qemu-system-x86_64', '-accel', 'kvm', '-cpu', 'host',
                '-smp', '2', '-m', '3072', '-nodefaults', '-no-reboot',
                '-display', 'none', '-serial', 'stdio', '-kernel', '/boot/vmlinuz-' + os.uname().release,
                '-initrd', image, '-append', 'console=ttyS0 quiet panic=1']
+    if outage:
+        command[-1] += ' koios_outage'
     descriptors = ()
     if link is None:
         command.extend(['-nic', 'none'])
@@ -73,23 +76,30 @@ def launch(stack, root, image, link=None, output=subprocess.PIPE):
                                                 stdout=output, text=True))
 
 
-def exercise(root, pair):
+def exercise(root, pair, outage):
     store = Store(root / 'state')
     adapter = Wazuh(store)
     feed = root / 'alerts.json'
     data = None
+    content = b'first\n'
+    edits = [b'modified\n']
+    if outage:
+        edits.append(b'recovered\n')
     rules = set()
     batches = []
     seen = set()
     errors = []
+    times = {}
+    failures = []
+    connections = []
     with ExitStack() as stack:
         if pair:
             # A Unix socket pair connects only these two NICs, without a bridge or NAT.
             manager, agent = socket.socketpair()
             log = stack.enter_context(tempfile.TemporaryFile(mode='w+t'))
             with manager, agent:
-                vm = launch(stack, root, 'root.cpio', manager)
-                endpoint = launch(stack, root, 'endpoint.cpio', agent, log)
+                vm = launch(stack, root, 'root.cpio', manager, outage=outage)
+                endpoint = launch(stack, root, 'endpoint.cpio', agent, log, outage=outage)
         else:
             vm = launch(stack, root, 'root.cpio')
         for line in vm.stdout:
@@ -109,6 +119,10 @@ def exercise(root, pair):
             if pair:
                 assert event['agent']['ip'] == '192.0.2.2'
             rule = event['rule']['id']
+            if outage and rule in ('510', '550'):
+                key = 'recovered' if rule == '550' and rule in times else rule
+                assert key not in times
+                times[key] = datetime.fromisoformat(event['timestamp']).timestamp()
             rules.add(rule)
             with feed.open('a') as stream:
                 stream.write(line)
@@ -128,8 +142,9 @@ def exercise(root, pair):
                 assert report['integrity_alert_count'] == 1
                 details = report['findings'][0]['evidence']['syscheck']
                 assert details['path'] == '/watched/fixture.txt' and details['mode'] == 'realtime'
-                assert details['sha256_before'] == hashlib.sha256(b'first\n').hexdigest()
-                assert details['sha256_after'] == hashlib.sha256(b'first\nmodified\n').hexdigest()
+                assert details['sha256_before'] == hashlib.sha256(content).hexdigest()
+                content += edits.pop(0)
+                assert details['sha256_after'] == hashlib.sha256(content).hexdigest()
             print('Imported rule', rule, flush=True)
         if vm.wait() != 0:
             raise RuntimeError(f'Wazuh guest exited with status {vm.returncode}')
@@ -138,15 +153,33 @@ def exercise(root, pair):
                 raise RuntimeError(f'Agent guest exited with status {endpoint.returncode}')
             log.seek(0)
             for line in log:
+                if line.startswith(('LAB_DOWN ', 'LAB_EDIT ', 'LAB_RESTORE ', 'LAB_CONNECTED ')):
+                    label, value = line.split()
+                    times[label] = int(value)
+                if outage and 'wazuh-agentd:' in line:
+                    stamp = datetime.strptime(line[:19], '%Y/%m/%d %H:%M:%S').replace(tzinfo=timezone.utc)
+                    if 'INFO: (4102): Connected to the server' in line:
+                        connections.append(stamp.timestamp())
+                    if "ERROR: (1216): Unable to connect to '[192.0.2.1]:1514/tcp'" in line:
+                        failures.append(stamp.timestamp())
+                        continue
                 if line.startswith('LAB_FILE '):
                     data = base64.b64decode(line.split()[1], validate=True)
                 if ' ERROR:' in line or ' CRITICAL:' in line:
                     errors.append(line)
+    if outage:
+        print('Outage timeline', times, 'failed connections', failures, 'connections', connections)
+        assert failures and all(times['LAB_DOWN'] <= t <= times['LAB_RESTORE'] for t in failures)
+        assert connections and connections[0] < times['LAB_DOWN']
+        assert times['LAB_RESTORE'] <= times['LAB_CONNECTED'] < times['recovered']
+        assert times['510'] < times['LAB_DOWN'] < times['LAB_EDIT'] < times['LAB_RESTORE'] <= times['550']
+        assert times['LAB_RESTORE'] - times['LAB_EDIT'] >= 15
     assert not errors, errors
     if pair:
         assert any('510' in batch and '550' not in batch for batch in batches), batches
         assert batches[-1] == rules, batches
-    offline_scan(root, data)
+    assert not edits
+    offline_scan(root, data, content)
     assert {'501', '510', '550'} <= rules, rules
     assert Wazuh(store).ingest(feed, incremental=True) is None
     assert adapter.ingest(feed)['duplicate_count'] >= 2
@@ -157,9 +190,12 @@ if __name__ == '__main__':
     parser = argparse.ArgumentParser()
     parser.add_argument('--packages', type=Path, help='local directory with both pinned .deb files')
     parser.add_argument('--pair', action='store_true', help='run agent and manager in separate guests')
+    parser.add_argument('--outage', action='store_true', help='disconnect the agent guest during the file edit')
     args = parser.parse_args()
+    if args.outage:
+        args.pair = True
     if not __debug__ or os.geteuid() == 0:
         parser.error('Run as an ordinary user with Python assertions enabled')
     with tempfile.TemporaryDirectory(prefix='koios-wazuh-') as tmp:
         prepare(Path(tmp), args.packages, args.pair)
-        exercise(Path(tmp), args.pair)
+        exercise(Path(tmp), args.pair, args.outage)

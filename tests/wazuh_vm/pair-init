@@ -19,8 +19,10 @@ if [ -f /manager-role ]; then
     chown -R 500:500 "$d/backup"
     for daemon in db analysisd remoted modulesd; do "$d/bin/wazuh-$daemon"; done
     alerts=$d/logs/alerts/alerts.json
+    expected=1
+    if grep -qw koios_outage /proc/cmdline; then expected=2; fi
     sent=0
-    for i in $(seq 1 45); do
+    for i in $(seq 1 88); do
         sleep 1
         [ -s "$alerts" ] || continue
         lines=$(wc -l < "$alerts")
@@ -29,8 +31,10 @@ if [ -f /manager-role ]; then
             sent=$lines
             echo "LAB_SENT $sent"
         fi
-        if [ "$sent" -ge 3 ] && grep -q 'fixture.txt' "$alerts" && grep -q 'marker.txt' "$alerts"; then break; fi
+        if [ "$(head -n "$sent" "$alerts" | grep -c 'fixture.txt')" -ge "$expected" ]; then break; fi
     done
+    # Allow the agent to receive the manager acknowledgement before shutdown.
+    sleep 3
 else
     hostname lab-agent
     ip addr add 192.0.2.2/30 dev eth0
@@ -40,8 +44,34 @@ else
     sleep 6
     for daemon in agentd syscheckd; do "$d/bin/wazuh-$daemon"; done
     sleep 10
-    echo modified >> /watched/fixture.txt
-    sleep 5
+    if grep -qw koios_outage /proc/cmdline; then
+        ip link set eth0 down || poweroff -f
+        sleep 2
+        [ "$(cat /sys/class/net/eth0/operstate)" = down ] || poweroff -f
+        echo "LAB_DOWN $(date +%s)"
+        sleep 1
+        echo modified >> /watched/fixture.txt
+        echo "LAB_EDIT $(stat -c %Y /watched/fixture.txt)"
+        sleep 15
+        [ "$(cat /sys/class/net/eth0/operstate)" = down ] || poweroff -f
+        echo "LAB_RESTORE $(date +%s)"
+        ip link set eth0 up || poweroff -f
+        # Check the guest TCP table for an established connection to 192.0.2.1:1514.
+        for i in $(seq 1 33); do
+            sleep 1
+            if cat /proc/net/tcp /proc/net/tcp6 2>/dev/null |
+                awk '$3 ~ /^(0000000000000000FFFF0000)?010200C0:05EA$/ && $4 == "01" {found=1} END {exit !found}'; then
+                echo "LAB_CONNECTED $(date +%s)"
+                break
+            fi
+        done
+        sleep 4
+        echo recovered >> /watched/fixture.txt
+        sleep 8
+    else
+        echo modified >> /watched/fixture.txt
+        sleep 5
+    fi
     echo "LAB_FILE $(base64 /watched/fixture.txt)"
 fi
 cat "$d/logs/ossec.log"

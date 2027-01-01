@@ -970,3 +970,17 @@ passed. All 17 Wazuh unit tests passed.
 The manager forwarded JSON through its serial console during the short
 test. Sustained forwarding, outage recovery, Wazuh 5.x support and a
 physical second laptop remain unverified.
+
+### Wazuh recovery after a short network outage
+
+The two-guest test disabled the agent interface before editing the watched
+file. Wazuh logged two failed connections during the interruption. The
+manager received the queued event about nine seconds after link restoration.
+The guest then observed an established connection to the manager and made
+a second edit. Koios received both rule 550 events exactly once in the
+observed stream and verified the complete sequence of file hashes.
+
+The outage, paired and single-guest runs all passed, including offline
+ClamAV scanning. All 17 Wazuh unit tests passed. This test kept both
+guests running. Recovery across an agent restart and prolonged outages
+remains unverified.

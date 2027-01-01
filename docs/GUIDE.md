@@ -799,8 +799,21 @@ at `192.0.2.2` using a fresh shared key. The test reads new manager records
 once per second via the serial console. It checks the agent address,
 requires the Rootcheck alert to arrive before the later file edit alert,
 and verifies that every batch reached the local database exactly once.
-This test ends after the two events. It does not measure long-term
-availability, recovery from network outages or physical laptop behavior.
+The default paired run keeps the link up throughout the test.
+
+### Wazuh outage recovery
+
+Run `.venv/bin/python tests/wazuh_vm/acceptance.py --outage` to start
+both guests and interrupt only the agent’s virtual network interface.
+The test records the link state and the file modification time, waits
+at least 15 seconds after the edit and restores the link. It requires
+a failed connection to the test manager during the interruption and a
+new established TCP connection afterward. The agent then edits the file
+again. The manager must deliver both events in order, with matching
+before and after hashes. Only connection failures to the lab manager
+during the interruption are expected. This covers one short interruption with the agent
+running. It does not cover an agent restart, queue exhaustion or sustained
+operation on a physical laptop.
 
 ## Continuous Wazuh 4.x alerts
 
