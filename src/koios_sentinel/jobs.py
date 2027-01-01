@@ -166,7 +166,16 @@ class Jobs:
     def run(self):
         try:
             with exclusive(self.store.directory / 'jobs.lock'):
-                return self._run()
+                from .maintenance import plan
+                planning = next((item for item in self.status()['jobs']
+                                 if item['name'] == 'weekly_update_plan' and item['enabled']), None)
+                if not planning:
+                    return self._run()
+                update = plan(self, planning)
+                scan_result = self._run()
+                if scan_result['state'] == 'disabled':
+                    return update
+                return dict(scan_result, update_plan=update)
         except BlockingIOError:
             return {'state': 'deferred', 'reason': 'worker_active'}
 
@@ -178,7 +187,7 @@ class Jobs:
                 Policy._audit(db, 'scheduled_scan_interrupted', details={'runs': interrupted})
             db.execute('DELETE FROM job_runs WHERE finished_at < ?',
                        ((datetime.fromisoformat(self.clock()) - timedelta(days=30)).isoformat(),))
-        status = self.status()['jobs']
+        status = [item for item in self.status()['jobs'] if item['name'] == 'weekly_scan']
         if not status or not status[0]['enabled']:
             return {'state': 'disabled'}
         job = status[0]

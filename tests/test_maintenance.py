@@ -1,0 +1,76 @@
+import json
+import tempfile
+import unittest
+from unittest.mock import Mock, patch
+
+from koios_sentinel.jobs import Jobs
+from koios_sentinel.maintenance import configure, disable, idle_reason, plan
+from koios_sentinel.policy import Action
+from koios_sentinel.store import Store
+from koios_sentinel.updates import NoUpgrade
+
+
+class MaintenanceTests(unittest.TestCase):
+    def setUp(self):
+        directory = tempfile.TemporaryDirectory()
+        self.addCleanup(directory.cleanup)
+        self.jobs = Jobs(Store(directory.name), resources=lambda: None, power=lambda: 'battery',
+                         clock=lambda: '2027-01-01T03:30:00+00:00')
+        self.job = configure(self.jobs, ['app', 'libtest'])['jobs'][0]
+
+    def test_all_sessions_must_be_idle(self):
+        manager = dict(session='1', **{'class':'manager'})
+        user = dict(session='2', idle=True)
+        def check(sessions, since=100000000):
+            def runner(argv, **kwargs):
+                if 'list-sessions' in argv:
+                    return dict(ok=True, text=json.dumps(sessions))
+                return dict(ok=True, text=f'IdleHint=yes\nIdleSinceHintMonotonic={since}')
+            return idle_reason(runner, lambda: 700)
+        self.assertIsNone(check([manager, user]))
+        self.assertEqual(check([user, dict(session='3', idle=False)]), 'session_active')
+        self.assertEqual(check([user], 100000001), 'recent_activity')
+        for sessions in ([manager], [], [{}], [dict(session='--bad', idle=True)]):
+            self.assertEqual(check(sessions), 'idle_evidence_unavailable')
+        self.assertEqual(check([user], 0), 'idle_evidence_unavailable')
+
+    def test_deferral_does_not_run_weekly_scan(self):
+        with patch('koios_sentinel.maintenance.idle_reason', return_value='session_active'):
+            self.assertEqual(self.jobs.run()['reason'], 'session_active')
+        self.assertEqual(self.jobs.status()['jobs'][0]['next_due'], self.job['next_due'])
+        disable(self.jobs)
+        self.assertEqual(self.jobs.run()['state'], 'disabled')
+
+    def test_resumed_activity_or_control_change_keeps_work_due(self):
+        simulate = Mock(side_effect=NoUpgrade())
+        result = plan(self.jobs, self.job, Mock(side_effect=[None, 'session_active']), simulate)
+        self.assertEqual(result['state'], 'deferred')
+        simulate.assert_called_once()
+        def pause(_):
+            self.jobs.policy.control('maintenance_mode', True)
+            self.jobs.policy.control('maintenance_mode', False)
+            raise NoUpgrade()
+        self.assertEqual(plan(self.jobs, self.job, lambda: None, pause)['reason'], 'maintenance_mode')
+        self.assertEqual(self.jobs.status()['jobs'][0]['next_due'], self.job['next_due'])
+
+    def test_idle_simulation_records_review_only_and_does_not_repeat(self):
+        def simulate(name):
+            if name == 'libtest':
+                raise NoUpgrade()
+            return Action('install_update', name, dict(simulation_only=True), 'fixture', requires_elevation=True)
+        result = plan(self.jobs, self.job, lambda: None, simulate)
+        self.assertEqual(result['next_due'], '2027-01-04T00:00:00+00:00')
+        self.assertEqual(self.jobs.run()['state'], 'not_due')
+        rows = self.jobs.policy.history()[0]['details']['results']
+        self.assertEqual([r['state'] for r in rows], ['review_required', 'no_cached_offer'])
+        self.assertFalse(rows[0]['preview']['executable'])
+        self.assertEqual(self.jobs.policy.open_requests()['total'], 0)
+        self.jobs.configure(['/tmp'])
+        self.assertEqual(self.jobs.run()['reason'], 'battery')
+
+    def test_invalid_names_and_unknown_results(self):
+        for names in ([], ['--bad'], ['app;exit']):
+            with self.assertRaises(ValueError):
+                configure(self.jobs, names)
+        result = plan(self.jobs, self.job, lambda: None, Mock(side_effect=ValueError()))
+        self.assertEqual(result['state'], 'incomplete')

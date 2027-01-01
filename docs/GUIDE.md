@@ -390,6 +390,36 @@ The dashboard shows due dates and deferral reasons. Ordinary CLI/daily scans als
 observe emergency stop and maintenance mode during scanning. No update or repair
 authority is granted by enabling this observation schedule.
 
+## Weekly idle update planning
+
+On Linux, select one to ten Debian packages for read-only APT simulations.
+For example, these commands schedule a check of the acl package, run any
+due jobs and display the current schedule.
+
+```sh
+koios-sentinel jobs plan-updates acl
+koios-sentinel jobs run
+koios-sentinel jobs status
+```
+
+Planning shares the optional jobs timer described above. If you have
+installed the timer and want periodic checks, use
+`systemctl --user enable --now koios-sentinel-jobs.timer`. This also checks
+any configured weekly scans. Use `koios-sentinel jobs disable-planning` to
+stop planning without disabling scans.
+
+A plan starts due and checks load, available memory and owner controls.
+All non-manager login sessions must report at least ten continuous idle
+minutes through systemd-logind. Missing evidence or resumed activity
+defers planning until a later activation. These checks run between package
+simulations. Completed passes are due again the next Monday at 00:00 UTC.
+
+Open **Activity log → Weekly update plan → Evidence** to see which
+packages need review, have no cached upgrade or could not be verified.
+An incomplete pass indicates at least one unverified package. The worker
+does not refresh repositories, approve changes or install packages.
+Automatic installation of routine updates remains unavailable.
+
 ## Daily software inventory
 
 Run `koios-sentinel inventory` to save local package details and print aggregate

@@ -86,6 +86,8 @@ with tempfile.TemporaryDirectory(prefix='koios-ui-test-') as temp:
     weekly = Jobs(store, power=lambda: 'battery')
     weekly.configure([source])
     weekly.run()
+    from koios_sentinel.maintenance import configure
+    configure(weekly, ['fixture-package'])
     Policy(store).control('maintenance_mode', True)
     with DashboardServer(store, port=18765, token='fixture-session') as server:
         server.serve_forever()

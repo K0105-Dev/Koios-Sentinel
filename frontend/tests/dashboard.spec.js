@@ -102,6 +102,8 @@ test('pending weekly scans explain battery deferral', async ({page}) => {
   await page.goto('/#token=fixture-session');
   const jobs = page.getByRole('region', {name:'Scheduled scans'});
   await expect(jobs).toContainText('Weekly filesystem scan');
+  await expect(jobs).toContainText('Weekly APT planning');
+  await expect(jobs).toContainText('No installation.');
   await expect(jobs).toContainText('battery');
   await expect(jobs).toContainText('deferred');
   await expect(jobs).toContainText('Deferred work remains due.');

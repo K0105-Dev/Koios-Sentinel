@@ -198,7 +198,9 @@ def main(argv=None):
     job_commands = jobs.add_subparsers(dest='job_command', required=True)
     configure = job_commands.add_parser('configure-weekly', help='enable a due weekly scan for explicit scope (default: local filesystem)')
     configure.add_argument('folders', nargs='*', default=['/'])
-    for name in ('status', 'run', 'disable-weekly'):
+    planning = job_commands.add_parser('plan-updates', help='schedule idle weekly APT simulations only')
+    planning.add_argument('packages', nargs='+')
+    for name in ('status', 'run', 'disable-weekly', 'disable-planning'):
         job_commands.add_parser(name)
     args = parser.parse_args(argv)
     if args.command in ('dashboard', 'desktop') and args.port > 65535:
@@ -276,7 +278,10 @@ def main(argv=None):
             return 0
         if args.command == 'jobs':
             scheduler = Jobs(store)
-            if args.job_command == 'configure-weekly':
+            if args.job_command in ('plan-updates', 'disable-planning'):
+                from .maintenance import configure, disable
+                result = configure(scheduler, args.packages) if args.job_command == 'plan-updates' else disable(scheduler)
+            elif args.job_command == 'configure-weekly':
                 result = scheduler.configure(args.folders)
             elif args.job_command == 'disable-weekly':
                 result = scheduler.disable()
@@ -292,7 +297,8 @@ def main(argv=None):
                     for sig, handler in previous.items():
                         signal.signal(sig, handler)
             print(json.dumps(result, indent=2))
-            return 3 if result.get('state') == 'deferred' else 2 if result.get('state') in ('incomplete', 'failed') else 0
+            states = {result.get('state'), result.get('update_plan', {}).get('state')}
+            return 2 if states & {'incomplete', 'failed'} else 3 if 'deferred' in states else 0
         if args.command == 'system':
             collector = SystemReview(store)
             if args.system_command in ('collect', 'capture', 'accept', 'check') and store.setting('emergency_stop', False):

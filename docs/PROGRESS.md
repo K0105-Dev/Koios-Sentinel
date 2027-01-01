@@ -819,3 +819,15 @@ installed dashboard loaded the existing 227-offer inventory. The first
 comparison will appear after the next successful collection. All 231
 Python and 35 browser tests passed, along with the Linux bundle lifecycle
 and Windows ZIP fixture checks on Linux. Native Windows remains unverified.
+
+### Weekly idle APT simulations
+
+The opt-in jobs worker now checks all non-manager sessions for ten idle
+minutes and defers on missing evidence, load, memory pressure or owner
+controls. Live probes deferred on active desktop and high load. With idle
+and resource checks simulated as eligible in temporary state, real APT
+metadata produced an acl plan for review and zero approval requests.
+No schedule was enabled on the host. Automatic installation remains open.
+236 Python and 35 browser tests passed. After adjusting combined job exit
+codes, 22 scheduler tests and Linux bundle checks passed. The installed
+wheel passed all five planning tests.

@@ -66,6 +66,10 @@ def cached_archives(changes, runner, directory=Path('/var/cache/apt/archives')):
             os.close(fd)
 
 
+class NoUpgrade(ValueError):
+    """The installed and cached candidate versions are identical."""
+
+
 def apt_preview(package, runner=command):
     if not isinstance(package, str) or not re.fullmatch(PACKAGE, package):
         raise ValueError('Expected one installed Debian package name')
@@ -76,7 +80,9 @@ def apt_preview(package, runner=command):
         raise ValueError('APT candidate metadata unavailable')
     installed = re.findall(r'^  Installed: (' + VERSION + r')$', policy['text'], re.M)
     candidate = re.findall(r'^  Candidate: (' + VERSION + r')$', policy['text'], re.M)
-    if len(installed) != 1 or len(candidate) != 1 or installed == candidate:
+    if len(installed) == len(candidate) == 1 and installed == candidate:
+        raise NoUpgrade('No distinct installed and candidate versions available')
+    if len(installed) != 1 or len(candidate) != 1:
         raise ValueError('No distinct installed and candidate versions available')
     if not runner(['/usr/bin/dpkg', '--compare-versions', installed[0], 'lt', candidate[0]])['ok']:
         raise ValueError('Candidate is not a verified upgrade')
