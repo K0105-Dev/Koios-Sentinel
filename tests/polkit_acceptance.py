@@ -46,6 +46,11 @@ def exercise():
         time.sleep(0.05)
     for _ in range(2):
         assert challenge(lambda: 5, run) == 'denied'
+    start = Path('/proc/self/stat').read_text().rsplit(')', 1)[1].split()[19]
+    helper = Path(koios_sentinel.__file__).with_name('polkit_prompt.py')
+    with subprocess.Popen(['/usr/bin/python3', '-I', str(helper), f'{os.getpid()},{start},{os.getuid()}', '4'],
+                          stdin=subprocess.PIPE) as child:
+        assert child.wait(timeout=7) == 1
     print('Private polkitd loaded Koios policy and denied both non-session checks.')
 
 

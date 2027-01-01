@@ -863,3 +863,14 @@ Mocked interactions covered repeated checks, cancellation, cached grants,
 timeout and changed plans. All 244 Python tests and Linux lifecycle checks
 passed. The installed CLI passed the isolated denial fixture. Live password
 prompts and a trusted privileged executor remain unverified.
+
+### Interruptible authentication checks
+
+The non-executing authentication exercise now watches for owner controls
+during terminal confirmation and polkit interaction. A helper requests
+cancellation on its original D-Bus connection when its parent closes the
+pipe or the deadline expires. A private test authority confirmed both
+cancellation IDs, and a real private polkitd denied a non-session request.
+The installed helper passed the isolated denial check. All 245 Python
+tests and Linux bundle lifecycle checks passed. Actual desktop prompt
+closure and successful interactive authentication remain unverified.

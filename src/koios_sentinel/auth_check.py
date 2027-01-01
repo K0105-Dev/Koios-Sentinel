@@ -6,6 +6,7 @@ from pathlib import Path
 import re
 import select
 import subprocess
+import time
 
 from .policy import Action
 from .scanner import utcnow
@@ -19,7 +20,34 @@ def invoke(argv, timeout):
                           env={'LC_ALL': 'C', 'PATH': '/usr/bin:/bin'}, timeout=timeout, text=True)
 
 
-def challenge(remaining, run=invoke):
+def interactive(identity, timeout, active):
+    helper = Path(__file__).with_name('polkit_prompt.py')
+    deadline = time.monotonic() + timeout
+    with subprocess.Popen(['/usr/bin/python3', '-I', str(helper), identity, str(timeout)],
+                          stdin=subprocess.PIPE, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                          env={'LC_ALL':'C', 'PATH':'/usr/bin:/bin'}) as child:
+        try:
+            while child.poll() is None:
+                if not active():
+                    return 'cancelled'
+                if time.monotonic() >= deadline:
+                    return 'timed_out'
+                try:
+                    child.wait(timeout=0.25)
+                except subprocess.TimeoutExpired:
+                    pass
+            if time.monotonic() >= deadline:
+                return 'timed_out'
+            return child.returncode
+        finally:
+            child.stdin.close()
+            try:
+                child.wait(timeout=3)
+            except subprocess.TimeoutExpired:
+                child.kill()
+
+
+def challenge(remaining, run=invoke, *, active=lambda: True, prompt=interactive):
     """Refuse implicit grants before and after the interactive check."""
     try:
         info = run(['/usr/bin/pkaction', '--verbose', '--action-id', ACTION], 5)
@@ -37,7 +65,11 @@ def challenge(remaining, run=invoke):
         timeout = min(60, remaining())
         if timeout <= 0:
             return 'expired'
-        code = run([*argv, '--allow-user-interaction'], timeout).returncode
+        if not active():
+            return 'cancelled'
+        code = prompt(argv[-1], timeout, active)
+        if isinstance(code, str):
+            return code
         if code:
             return {1:'denied', 2:'agent_unavailable', 3:'dismissed'}.get(code, 'unavailable')
         return 'checked' if run(argv, 5).returncode == 2 else 'freshness_unverified'
@@ -71,15 +103,19 @@ def check(policy, request_id, fingerprint, confirm, authenticate=challenge, simu
                                        (request_id,)).fetchone():
             raise ValueError('Check already attempted or no longer eligible. Create a new review.')
         policy._audit(db, 'auth_check_started', request_id, dict(fingerprint=fingerprint))
+    def active():
+        with policy.store.connect() as db:
+            return valid(db)
+
     outcome = 'cancelled'
     try:
         if simulate(action.target).fingerprint() != fingerprint:
             outcome = 'changed'
-        elif not controls() and remaining() > 0 and confirm(request['action'], remaining()):
+        elif not controls() and remaining() > 0 and confirm(request['action'], remaining(), active):
             with policy.store.connect() as db:
                 eligible = valid(db)
             if eligible:
-                outcome = authenticate(remaining)
+                outcome = authenticate(remaining, active=active)
                 if outcome == 'checked' and simulate(action.target).fingerprint() != fingerprint:
                     outcome = 'changed'
     except (ValueError, OSError):
@@ -95,11 +131,13 @@ def check(policy, request_id, fingerprint, confirm, authenticate=challenge, simu
     return result
 
 
-def confirm_terminal(action, seconds):
+def confirm_terminal(action, seconds, active):
     with open('/dev/tty', 'w') as output, open('/dev/tty', 'r') as input_stream:
         print('Koios Sentinel administrator authentication test. No packages will be installed.', file=output)
         print(json.dumps(action, indent=2, ensure_ascii=True), file=output)
         print('Type Continue to test authentication or press Enter to deny. ', end='', flush=True, file=output)
-        if not select.select([input_stream], [], [], min(60, max(0, seconds)))[0]:
-            return False
-        return input_stream.readline().strip() == 'Continue'
+        deadline = time.monotonic() + min(60, seconds)
+        while time.monotonic() < deadline and active():
+            if select.select([input_stream], [], [], 0.25)[0]:
+                return input_stream.readline().strip() == 'Continue'
+        return False

@@ -552,6 +552,13 @@ own authentication agent should request it.
 The check consumes one attempt, even after dismissal or interruption.
 The terminal and agent steps each have a 60-second limit bounded by the
 review expiry. Koios repeats the simulation and checks pause controls.
+The interactive step uses system Python with PyGObject. The local worker
+checks for stop, maintenance, expiry or changed review details every
+quarter second while waiting. It closes a cancellation pipe on interruption.
+The helper requests [polkit cancellation](https://polkit.pages.freedesktop.org/polkit/eggdbus-interface-org.freedesktop.PolicyKit1.Authority.html)
+on the original D-Bus connection with a unique identifier for that attempt.
+This cannot guarantee when a particular desktop agent removes its dialog.
+Koios discards a late result after a pause, even if work has resumed.
 It rejects implicit authorization before the interaction and requires
 another challenge afterward. See the [pkcheck reference](https://polkit.pages.freedesktop.org/polkit/pkcheck.1.html)
 for the process identity and result codes. Local authorization rules can
@@ -561,6 +568,8 @@ typed. This exercise cannot execute an update or issue a reusable grant.
 Run `.venv/bin/python tests/polkit_acceptance.py` to check the policy
 with Bubblewrap, a private D-Bus and an isolated polkit daemon. This tests
 denial outside an active desktop session without prompting the owner.
+Run `PYTHONPATH=src /usr/bin/python3 tests/polkit_cancel_acceptance.py`
+for a private test authority that checks cancellation on pipe closure and timeout.
 
 ### Verify installed versions after a reviewed update
 

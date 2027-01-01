@@ -61,6 +61,18 @@ class AuthTests(unittest.TestCase):
         self.assertEqual(check(self.policy, *args, pause, auth, self.simulate)['state'], 'cancelled')
         auth.assert_not_called()
 
+    def test_stop_during_challenge_blocks_result_after_resume(self):
+        args = self.approved()
+        def interrupt(remaining, active):
+            self.assertTrue(active())
+            self.policy.control('emergency_stop', True)
+            self.policy.control('emergency_stop', False)
+            self.assertFalse(active())
+            return 'checked'
+        result = check(self.policy, *args, lambda *_:True, interrupt, self.simulate)
+        self.assertEqual(result['state'], 'cancelled')
+        self.assertFalse(result['executable'])
+
     def test_policy_and_noninteractive_checks(self):
         path = Path(__file__).resolve().parents[1] / 'packaging/linux/org.koios.sentinel.policy'
         rule = ElementTree.parse(path).find('action')
@@ -72,13 +84,14 @@ class AuthTests(unittest.TestCase):
             return subprocess.CompletedProcess([], code, text)
         for codes, state in [([0], 'already_authorized'), ([2, 3], 'dismissed'), ([2, 1], 'denied'),
                              ([2, 0, 0], 'freshness_unverified'), ([2, 0, 2], 'checked')]:
-            run = Mock(side_effect=[res(0, defaults), *map(res, codes)])
-            self.assertEqual(challenge(lambda: 30, run), state)
+            run = Mock(side_effect=[res(0, defaults), res(codes[0]), *map(res, codes[2:])])
+            prompt = Mock(return_value=codes[1] if len(codes)>1 else None)
+            self.assertEqual(challenge(lambda: 30, run, prompt=prompt), state)
             calls = [call.args[0] for call in run.call_args_list[1:]]
             self.assertRegex(calls[0][-1], rf'^{os.getpid()},[0-9]+,{os.getuid()}$')
-            self.assertEqual(sum('--allow-user-interaction' in argv for argv in calls), int(len(codes)>1))
+            self.assertEqual(prompt.call_count, int(len(codes)>1))
         run = Mock(return_value=res(0, defaults.replace('auth_admin', 'auth_admin_keep')))
         self.assertEqual(challenge(lambda: 60, run), 'policy_mismatch')
         run.assert_called_once()
         run = Mock(side_effect=[res(0, defaults), res(2), subprocess.TimeoutExpired('pkcheck', 2)])
-        self.assertEqual(challenge(lambda: 2, run), 'timed_out')
+        self.assertEqual(challenge(lambda: 2, run, prompt=Mock(side_effect=subprocess.TimeoutExpired('test', 2))), 'timed_out')
