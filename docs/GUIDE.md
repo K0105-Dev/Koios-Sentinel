@@ -624,6 +624,25 @@ restarts it. The local report includes the label and exit evidence, omitting
 arguments, output and crash dumps. Shell history and OS process listings
 can still expose command arguments.
 
+### Connection failures and repeated timeouts
+
+For a program that returns 7 on connection failure and 28 on timeout, use
+the following pattern. Choose codes documented by your application. Put
+the options before the local label and repeat a flag to map multiple codes.
+
+```sh
+koios-sentinel watch-app --connection-code 7 --timeout-code 28 --dependency "Office share" Files -- /path/to/client
+```
+
+A connection failure starts diagnostics immediately. The first timeout
+stores only the local label, dependency and time. A second consecutive
+timeout for that pair within ten minutes starts diagnostics. Another
+observed result resets the count. Expired markers are removed at the next
+observed exit or history cleanup. Koios does not impose a time limit on
+the process or retry the operation. Use the same dependency label for
+related applications to help group incidents. These mappings do not
+prove a network outage.
+
 ## Linux service failure evidence
 
 The failed-services poll checks up to 100 failed user services. It records

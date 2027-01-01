@@ -15,9 +15,9 @@ class ApplicationTests(unittest.TestCase):
         self.addCleanup(tmp.cleanup)
         self.store = Store(Path(tmp.name))
 
-    def launch(self, script):
+    def launch(self, script, *options, alias='Private Editor'):
         return subprocess.run([sys.executable, '-m', 'koios_sentinel', '--state-dir',
-            str(self.store.directory), 'watch-app', 'Private Editor', '--', sys.executable,
+            str(self.store.directory), 'watch-app', *options, alias, '--', sys.executable,
             '-c', script, 'private argument'], capture_output=True, text=True, timeout=15)
 
     def test_status_io_grouping_and_privacy(self):
@@ -52,3 +52,35 @@ class ApplicationTests(unittest.TestCase):
         self.assertEqual(self.launch('raise SystemExit(7)').returncode, 7)
         with self.store.connect() as db:
             self.assertEqual(db.execute('SELECT count(*) FROM reports').fetchone()[0], 0)
+
+    def test_network_codes_across_processes_and_grouped_apps(self):
+        options = ('--connection-code', '7', '--timeout-code', '28', '--dependency', 'Private share')
+        for code in (28, 0, 28):
+            self.assertEqual(self.launch(f'raise SystemExit({code})', *options).returncode, code)
+            self.assertEqual(self.store.reports(), [])
+        self.assertEqual(self.launch('raise SystemExit(28)', *options).returncode, 28)
+        first, = self.store.reports()
+        self.assertEqual(first['symptom'], 'timeout')
+        self.assertIn('Repeated application timeouts', notification_text(first, 'urgent_finding')[1])
+        self.assertEqual(self.launch('raise SystemExit(7)', *options, alias='Files').returncode, 7)
+        latest, earlier = self.store.reports()
+        self.assertEqual(latest['symptom'], 'connection')
+        self.assertEqual(latest['incident_id'], earlier['incident_id'])
+        self.assertEqual(latest['affected_apps'], ['Files', 'Private Editor'])
+        self.assertEqual(len(Alerts(self.store).items()), 1)
+        self.assertNotIn('Private share', json.dumps(redacted(latest)))
+
+    def test_timeout_expiration_and_separate_dependencies(self):
+        options = ('--timeout-code', '28', '--dependency')
+        for label in ('printer', 'files'):
+            self.assertEqual(self.launch('raise SystemExit(28)', *options, label).returncode, 28)
+        with self.store.connect() as db:
+            db.execute("UPDATE application_timeouts SET observed='2000-01-01T00:00:00+00:00'")
+        self.assertEqual(self.launch('raise SystemExit(28)', *options, 'files').returncode, 28)
+        self.assertEqual(self.store.reports(), [])
+
+    def test_invalid_mapping_prevents_launch(self):
+        for options in [('--timeout-code', '256'), ('--connection-code', '1', '--timeout-code', '1')]:
+            run = self.launch("print('ran')", *options)
+            self.assertEqual(run.returncode, 2)
+            self.assertEqual(run.stdout, '')

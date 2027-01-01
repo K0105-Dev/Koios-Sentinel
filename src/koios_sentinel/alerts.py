@@ -46,6 +46,11 @@ def notification_text(report, kind, device_alias='This device'):
     if report.get('event_type') == 'incident':
         from .incidents import SERVICE_RESULTS
         reason = report.get('evidence', {}).get('service_result')
+        if 'main_exit_status' in report.get('evidence', {}):
+            if report.get('symptom') == 'timeout':
+                body += '\nRepeated application timeouts within ten minutes.'
+            elif report.get('symptom') == 'connection':
+                body += '\nAn application reported a connection failure.'
         if report.get('symptom') == 'unexpected_exit':
             facts = report.get('evidence', {})
             if type(facts.get('main_signal')) is int:

@@ -24,6 +24,9 @@ class Store:
                 CREATE TABLE IF NOT EXISTS reports (
                     id TEXT PRIMARY KEY, started_at TEXT NOT NULL,
                     status TEXT NOT NULL, severity TEXT NOT NULL, body TEXT NOT NULL);
+                CREATE TABLE IF NOT EXISTS application_timeouts (
+                    app TEXT NOT NULL, dependency TEXT NOT NULL, observed TEXT NOT NULL,
+                    PRIMARY KEY(app, dependency));
                 CREATE TABLE IF NOT EXISTS reviews (
                     report_id TEXT PRIMARY KEY REFERENCES reports(id) ON DELETE CASCADE,
                     state TEXT NOT NULL DEFAULT 'pending', result TEXT);
@@ -97,6 +100,8 @@ class Store:
     def prune(self, days=30):
         cutoff = (datetime.now(timezone.utc) - timedelta(days=days)).isoformat()
         with self.connect() as db:
+            db.execute('DELETE FROM application_timeouts WHERE observed < ?',
+                       ((datetime.now(timezone.utc) - timedelta(minutes=10)).isoformat(),))
             count = db.execute('DELETE FROM reports WHERE started_at < ? AND id NOT IN (SELECT report_id FROM report_holds)', (cutoff,)).rowcount
             if db.execute("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'integrity_baselines'").fetchone():
                 db.execute('DELETE FROM integrity_baselines WHERE accepted_at IS NULL AND created_at < ?', (cutoff,))

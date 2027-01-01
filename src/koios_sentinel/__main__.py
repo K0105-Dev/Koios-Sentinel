@@ -50,6 +50,11 @@ def main(argv=None):
     report.add_argument('--redacted', action='store_true')
     from .incidents import Incidents, KINDS
     watch_app = commands.add_parser('watch-app', help='diagnose an unsuccessful foreground application exit')
+    watch_app.add_argument('--connection-code', type=positive, action='append', default=[],
+                           help='exit code for connection failure (repeatable)')
+    watch_app.add_argument('--timeout-code', type=positive, action='append', default=[],
+                           help='exit code for timeout (repeatable, diagnose after two)')
+    watch_app.add_argument('--dependency', help='shared device or service label for network failures')
     watch_app.add_argument('alias', help='local application label')
     watch_app.add_argument('program', nargs=argparse.REMAINDER, help='executable followed by its arguments')
     incident = commands.add_parser('diagnose', help='record a local failure and check for related incidents')
@@ -207,7 +212,9 @@ def main(argv=None):
         store = Store(args.state_dir)
         if args.command == 'watch-app':
             from .application import watch
-            return watch(store, args.alias, args.program, umask=previous_mask)
+            return watch(store, args.alias, args.program, umask=previous_mask,
+                         connection=args.connection_code, timeouts=args.timeout_code,
+                         dependency=args.dependency)
         policy = Policy(store)
         if args.command == 'discovery-refresh':
             from .discovery import action, configure

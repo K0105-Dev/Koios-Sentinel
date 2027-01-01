@@ -275,12 +275,14 @@ class Incidents:
             if 'journal_time' in service_fields:
                 facts['failure_time'] = service_fields['journal_time']
             facts.update(service_evidence(service_fields))
-        if kind == 'unexpected_exit' and exit_status is not None:
+        if kind in ('unexpected_exit', 'connection', 'timeout') and exit_status is not None:
             if exit_status < 0:
                 facts['main_signal'] = -exit_status
             else:
                 facts['main_exit_status'] = exit_status
         group, explanation = correlation(app, kind, dependency, facts)
+        if kind == 'timeout' and exit_status is not None:
+            explanation = 'Repeated application timeouts within ten minutes. ' + explanation
         if kind == 'unexpected_exit' and exit_status is not None:
             explanation = (f'Process terminated by signal {-exit_status}. ' if exit_status < 0 else
                            f'Process returned exit code {exit_status}. This may be an expected result. ') + explanation

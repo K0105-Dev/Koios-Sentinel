@@ -721,3 +721,14 @@ dumps disabled, returned 134 and produced no dump. The fixture used private
 temporary state. All 214 Python tests and Linux bundle checks passed.
 Detached applications and programs started outside the wrapper remain
 outside this check. This host has no systemd crash collector.
+
+### Application network failures
+
+Added explicit connection and timeout code mappings to watch-app. The
+first timeout is quiet. A second consecutive timeout for the same label
+and dependency within ten minutes starts local diagnostics. The loopback
+test in tests/application_network_acceptance.py passed against the checkout
+and installed wheel using curl under two labels, two real timeouts and
+one refused connection. Two reports shared one incident and one alert.
+This leaves native printing and file-sharing client validation open.
+All 217 Python tests and Linux bundle lifecycle checks passed.
