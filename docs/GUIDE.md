@@ -815,3 +815,29 @@ unconfirmed and is not replayed. The activity log records the policy,
 attempts and results without the returned address. A successful answer
 may come from cache. It does not verify a file share or replay a failed
 operation. Use the incident outcome form to record actual recovery.
+
+## Review and withdraw local requests
+
+Open **Activity log → Open requests** on Linux. The earliest deadlines
+appear first. Expand **Exact action and fingerprint** to check the target,
+parameters and reason. **Deny request** rejects only that pending request.
+Closing the confirmation leaves the request unchanged.
+
+**Revoke unused approval** withdraws one approved quarantine or restoration
+before a worker claims it. If the worker already claimed the approval,
+review the file move journal. Revocation cannot undo a completed move.
+A restoration requires a separate request. The dashboard does not approve
+or execute these actions.
+
+The CLI provides the same controls. Replace the placeholders with the
+values from the displayed request.
+
+```sh
+koios-sentinel requests --page 1
+koios-sentinel decide REQUEST_ID FINGERPRINT deny
+koios-sentinel revoke REQUEST_ID FINGERPRINT
+```
+
+Expired requests drop out of the open list immediately. The Linux watchdog
+records expirations of pending requests and unused file move approvals in
+the local audit log. Approval checks enforce the deadline independently.

@@ -483,3 +483,30 @@ test('matching history suggests a successful step and keeps failures visible', a
   await expect(panel).toContainText('2 of 3 earlier incidents');
   await expect(panel).toContainText('Consider refreshing the device list');
 });
+
+test('open requests require explicit denial and use the displayed fingerprint', async ({page}) => {
+  let decision;
+  const item = {id:'request-1',fingerprint:'fixture-fingerprint',state:'pending',
+    expires_at:'2026-12-31T12:30:00Z',level:'restricted',
+    action:{operation:'quarantine',target:'<img src=x>',reason:'Investigate a detection'}};
+  await page.route('**/api/requests?page=*',route=>route.fulfill({json:{
+    page:1,pages:1,total:decision?0:1,items:decision?[]:[item]}}));
+  await page.route('**/api/requests/decline',route=>{
+    decision=route.request().postDataJSON();
+    return route.fulfill({json:{state:'denied'}});
+  });
+  await page.goto('/#token=fixture-session');
+  await page.getByRole('button',{name:'Activity log'}).click();
+  const panel=page.getByRole('region',{name:'Open requests'});
+  await expect(panel).toContainText('<img src=x>');
+  await expect(panel.locator('img')).toHaveCount(0);
+  await panel.getByText('Exact action and fingerprint').click();
+  await expect(panel.getByText('fixture-fingerprint')).toBeVisible();
+  page.once('dialog',dialog=>dialog.dismiss());
+  await panel.getByText('Deny request').click();
+  expect(decision).toBeUndefined();
+  page.once('dialog',dialog=>dialog.accept());
+  await panel.getByText('Deny request').click();
+  await expect(panel).toContainText('No open requests.');
+  expect(decision).toEqual({id:item.id,fingerprint:item.fingerprint,decision:'deny'});
+});

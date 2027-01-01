@@ -102,6 +102,11 @@ def main(argv=None):
     decision.add_argument('id')
     decision.add_argument('fingerprint', help='fingerprint of the exact displayed action')
     decision.add_argument('decision', choices=('approve', 'deny'))
+    requests = commands.add_parser('requests', help='list pending decisions and unused file move approvals')
+    requests.add_argument('--page', type=positive, default=1)
+    revoke = commands.add_parser('revoke', help='withdraw one unused file move approval')
+    revoke.add_argument('id')
+    revoke.add_argument('fingerprint')
     commands.add_parser('audit', help='show local action/control audit history')
     dashboard = commands.add_parser('dashboard', help='serve local reports and alert controls')
     dashboard.add_argument('--port', type=positive, default=8765)
@@ -231,6 +236,7 @@ def main(argv=None):
             return 2 if result['status'] == 'failed' else 1 if result['status'] == 'incomplete' else 0
         if args.command == 'watchdog':
             from .watchdog import check as check_workers
+            policy.expire_requests()
             results = check_workers(store)
             print(json.dumps(results, indent=2))
             return 2 if 'unavailable' in results.values() else 0
@@ -467,6 +473,10 @@ def main(argv=None):
             print(json.dumps(result, indent=2))
             if result['state'] in ('expired', 'invalidated', 'cancelled'):
                 return 3
+        elif args.command == 'requests':
+            print(json.dumps(policy.open_requests(args.page), indent=2))
+        elif args.command == 'revoke':
+            print(json.dumps(policy.revoke_move(args.id, args.fingerprint), indent=2))
         elif args.command == 'audit':
             print(json.dumps(policy.history(), indent=2))
         elif args.command == 'prune':

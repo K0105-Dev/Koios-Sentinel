@@ -14,3 +14,4 @@
 nav {flex-wrap:wrap}
 .observation-controls{margin:0 0 22px}.observation-controls .record-controls{margin:12px 0 6px}.observation-controls .stop-button{color:#962f22;border-color:#cc9489;background:#fff8f6}.observation-controls .stop-button:hover{background:#fbe6df}
 .ask input{flex:1;min-width:0}.ask article{padding:18px 0;border-top:1px solid #dce4df;overflow-wrap:anywhere}.ask article>small{display:block;margin-top:10px;color:#536563}
+.request-item{padding:16px 0;border-top:1px solid #dce4df;overflow-wrap:anywhere}.request-item details{margin:12px 0}.request-item pre{white-space:pre-wrap}

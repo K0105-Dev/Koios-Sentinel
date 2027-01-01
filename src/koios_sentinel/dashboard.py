@@ -147,6 +147,16 @@ class Handler(BaseHTTPRequestHandler):
                 self.send_body(200, page)
             elif path == '/api/reviews':
                 self.send_body(200, self.server.reviews.items())
+            elif path == '/api/requests' and self.server.defender_state is None:
+                try:
+                    query = dict(parse_qsl(urlsplit(self.path).query, strict_parsing=True, max_num_fields=1))
+                    if set(query) - {'page'}:
+                        raise ValueError
+                    result = self.server.policy.open_requests(int(query.get('page', '1')))
+                except ValueError:
+                    self.send_body(400, {'error': 'Invalid request page'})
+                    return
+                self.send_body(200, result)
             elif path == '/api/audit':
                 self.send_body(200, self.server.policy.history())
             else:
@@ -168,7 +178,8 @@ class Handler(BaseHTTPRequestHandler):
         control = path == '/api/defender-control' and self.server.defender_state is not None
         linux_control = path == '/api/observation-control' and self.server.defender_state is None
         device = path in ('/api/devices/export', '/api/devices/import', '/api/devices/forget')
-        if not device and not linux_control and not control and not diagnose and not preview and not path.startswith('/api/alerts/'):
+        decline = path == '/api/requests/decline' and self.server.defender_state is None
+        if not decline and not device and not linux_control and not control and not diagnose and not preview and not path.startswith('/api/alerts/'):
             self.send_body(405, {'error': 'No host-changing endpoint is available'})
             return
         if self.headers.get('Content-Type') != 'application/json' or self.headers.get('Transfer-Encoding'):
@@ -181,6 +192,17 @@ class Handler(BaseHTTPRequestHandler):
                 return
             self.connection.settimeout(5)
             body = json.loads(self.rfile.read(length), object_pairs_hook=unique_fields)
+            if decline:
+                if (not isinstance(body, dict) or set(body) != {'id','fingerprint','decision'}
+                        or not all(isinstance(v, str) and 0 < len(v) <= 128 for v in body.values())
+                        or body['decision'] not in ('deny','revoke')):
+                    raise ValueError('Choose an exact request to deny or revoke')
+                if body['decision'] == 'deny':
+                    result = self.server.policy.decide(body['id'], body['fingerprint'], False)
+                else:
+                    result = self.server.policy.revoke_move(body['id'], body['fingerprint'])
+                self.send_body(200, {'state': result['state']})
+                return
             if device:
                 if path == '/api/devices/import':
                     if not isinstance(body, dict):

@@ -201,6 +201,53 @@ class Policy:
             self._audit(db, 'action_' + state, request_id)
         return self.get(request_id)
 
+    # Review-only decisions are final. Only an unused vault approval is revocable.
+    _open = """(state='pending' OR (state='approved'
+        AND json_extract(action,'$.parameters.adapter')='owner_file_move'
+        AND json_extract(action,'$.operation') IN ('quarantine','restore')))"""
+
+    def expire_requests(self):
+        with self.store.connect() as db:
+            db.execute('BEGIN IMMEDIATE')
+            now = utcnow()
+            rows = db.execute(f'SELECT id,state FROM action_requests WHERE {self._open} AND expires_at<=?',
+                              (now,)).fetchall()
+            for identifier, state in rows:
+                db.execute("""UPDATE action_requests SET state='expired',decided_at=coalesce(decided_at,?)
+                              WHERE id=?""", (now, identifier))
+                self._audit(db, 'action_expired', identifier, {'previous': state})
+        return len(rows)
+
+    def open_requests(self, page=1):
+        if type(page) is not int or not 1 <= page <= 10**8:
+            raise ValueError('Invalid request page')
+        size = 20
+        with self.store.connect() as db:
+            db.row_factory = sqlite3.Row
+            db.execute('BEGIN')
+            now = utcnow()
+            where = f'FROM action_requests WHERE {self._open} AND expires_at>?'
+            count = db.execute('SELECT count(*) ' + where, (now,)).fetchone()[0]
+            pages = max(1, (count + size - 1) // size)
+            page = min(page, pages)
+            rows = db.execute('SELECT * ' + where + ' ORDER BY expires_at,id LIMIT ? OFFSET ?',
+                              (now, size, (page - 1) * size))
+            items = [dict(row) | {'action': json.loads(row['action'])} for row in rows]
+        return dict(items=items, total=count, page=page, pages=pages)
+
+    def revoke_move(self, identifier, fingerprint):
+        """Compete with the worker's atomic claim. Never undo a consumed action."""
+        with self.store.connect() as db:
+            db.execute('BEGIN IMMEDIATE')
+            now = utcnow()
+            changed = db.execute(f"""UPDATE action_requests SET state='revoked'
+                WHERE id=? AND fingerprint=? AND state='approved' AND expires_at>? AND {self._open}""",
+                (identifier, fingerprint, now)).rowcount
+            if not changed:
+                raise ValueError('No matching unused file move approval. Refresh the activity log.')
+            self._audit(db, 'action_revoked', identifier)
+        return {'state': 'revoked'}
+
     def control_snapshot(self):
         """Read flags and pause identifiers in one SQLite snapshot."""
         with self.store.connect() as db:

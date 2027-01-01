@@ -37,6 +37,51 @@ class VaultTests(unittest.TestCase):
         self.assertEqual(self.policy.decide(*args, True)['state'], 'approved')
         return args
 
+    def test_revocation_before_and_after_worker_claim(self):
+        args = self.approve()
+        self.assertEqual(self.policy.open_requests()['items'][0]['id'], args[0])
+        with self.assertRaises(ValueError):
+            self.policy.revoke_move(args[0], 'wrong')
+        self.assertEqual(self.policy.revoke_move(*args)['state'], 'revoked')
+        with self.assertRaises(ValueError):
+            vault.apply(self.store, *args)
+        self.assertTrue(self.path.exists())
+        self.assertEqual(self.policy.open_requests()['total'], 0)
+        next_move = self.approve()
+        vault.apply(self.store, *next_move)
+        with self.assertRaises(ValueError):
+            self.policy.revoke_move(*next_move)
+        self.assertFalse(self.path.exists())
+
+    def test_revoke_racing_worker_claim_has_one_winner(self):
+        from concurrent.futures import ThreadPoolExecutor
+        from threading import Barrier
+        args = self.approve()
+        ready = Barrier(2, timeout=5)
+        claim = vault._apply_locked
+
+        def synchronized_claim(*values):
+            ready.wait()
+            return claim(*values)
+
+        def withdraw():
+            ready.wait()
+            return self.policy.revoke_move(*args)
+
+        with patch.object(vault, '_apply_locked', synchronized_claim), ThreadPoolExecutor(2) as workers:
+            applied = workers.submit(vault.apply, self.store, *args)
+            revoked = workers.submit(withdraw)
+        if revoked.exception() is None:
+            self.assertEqual(revoked.result()['state'], 'revoked')
+            self.assertIsInstance(applied.exception(), ValueError)
+            self.assertEqual(self.path.read_bytes(), b'ordinary file')
+            self.assertEqual(vault.journal(self.store), [])
+        else:
+            self.assertIsInstance(revoked.exception(), ValueError)
+            self.assertEqual(applied.result()['phase'], 'quarantined')
+            self.assertFalse(self.path.exists())
+        self.assertEqual(self.policy.open_requests()['total'], 0)
+
     def test_round_trip_and_no_replay(self):
         first = self.approve()
         self.assertEqual(vault.apply(self.store, *first)['phase'], 'quarantined')

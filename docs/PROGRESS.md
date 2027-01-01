@@ -651,3 +651,13 @@ revocation during retry, wrong responses, interruption and deduplication.
 the Linux lifecycle and Windows ZIP viewer. The installed policy is off.
 The pilot has one usable day. No live lookup was requested or tested,
 and application-level recovery remains unverified.
+
+### Open requests and revocation
+
+Linux now lists pending requests and unused vault approvals in the activity
+log and CLI. Owners can deny or revoke one exact request. The watchdog
+audits expiration. A concurrent test verified that worker claim and
+revocation are mutually exclusive. 201 Python and 29 browser tests passed,
+as did Linux offline lifecycle and Windows ZIP viewer checks. Both archives
+were rebuilt. The installed dashboard rejected unauthenticated access to
+the open list and decline endpoint. The dashboard grants no execution authority.

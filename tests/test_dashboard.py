@@ -167,6 +167,27 @@ class DashboardTests(unittest.TestCase):
         self.store.set_setting('emergency_stop', True)
         self.assertEqual(recheck()[0], 409)
 
+    def test_open_requests_allow_denial_only(self):
+        from koios_sentinel.policy import Action
+        proposal = self.server.policy.request(Action('install_update','fixture',{},'review'))
+        def decide(auth=True, **extra):
+            payload = dict(id=proposal['id'],fingerprint=proposal['fingerprint'],decision='deny')
+            return self.request('/api/requests/decline', method='POST', auth=auth,
+                headers={'Content-Type':'application/json'}, data=json.dumps(payload | extra).encode())[0]
+        self.assertEqual(self.request('/api/requests',auth=False)[0],401)
+        self.assertEqual(self.request('/api/requests?page=-1')[0],400)
+        self.assertEqual(json.loads(self.request('/api/requests')[1])['total'],1)
+        self.assertEqual(decide(False),401)
+        self.assertEqual(decide(decision='approve'),400)
+        self.assertEqual(decide(decision='revoke'),400)
+        self.assertEqual(decide(fingerprint='old'),400)
+        self.assertEqual(decide(execute=True),400)
+        self.assertEqual(decide(),200)
+        self.assertEqual(decide(),400)
+        self.assertEqual(self.server.policy.get(proposal['id'])['state'],'denied')
+        self.server.defender_state = self.store.directory
+        self.assertEqual(decide(),405)
+
     def test_linux_controls_reject_stale_resume_and_cancel_approvals(self):
         from koios_sentinel.policy import Action
         def post(action, auth=True, **extra):

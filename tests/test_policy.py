@@ -52,6 +52,19 @@ class PolicyTests(unittest.TestCase):
             db.execute("UPDATE action_requests SET expires_at = '2000-01-01T00:00:00+00:00' WHERE id = ?", (request['id'],))
         self.assertEqual(self.policy.decide(request['id'], request['fingerprint'], True)['state'], 'expired')
 
+    def test_open_requests_and_single_expiry_audit(self):
+        requests = [self.policy.request(self.action) for _ in range(21)]
+        self.assertEqual(self.policy.open_requests(2)['items'][0]['id'], requests[-1]['id'])
+        first = requests[0]
+        self.policy.decide(first['id'], first['fingerprint'], True)
+        with self.store.connect() as db:
+            db.execute("UPDATE action_requests SET expires_at='2000-01-01T00:00:00+00:00'")
+        self.assertEqual(self.policy.open_requests()['total'], 0)
+        self.assertEqual(self.policy.expire_requests(), 20)
+        self.assertEqual(self.policy.expire_requests(), 0)
+        self.assertEqual(self.policy.get(first['id'])['state'], 'approved')
+        self.assertEqual(sum(item['event']=='action_expired' for item in self.policy.history()), 20)
+
     def test_stop_cancels_requests_and_is_audited(self):
         first = self.policy.request(self.action)
         second = self.policy.request(self.action)
