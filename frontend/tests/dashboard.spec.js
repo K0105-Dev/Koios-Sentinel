@@ -693,3 +693,25 @@ test('daily pilot explains coverage gaps by cause', async ({page}) => {
   await expect(page.getByRole('region',{name:'Daily pilot evidence'}))
     .toContainText('File size limit 3 · Access denied 1');
 });
+
+test('reviewed definitions distinguish serial advancement from freshness', async ({page}) => {
+  const item = {id:'defs', operation:'refresh_definitions', target:'ClamAV system definitions',
+    fingerprint:'reviewed', reviewed:'2026-12-31T12:00:00Z'};
+  await page.route('**/api/status', async route => {
+    const response = await route.fetch();
+    await route.fulfill({response,json:{...await response.json(),maintenance_mode:false,emergency_stop:false}});
+  });
+  await page.route('**/api/reviewed-updates?page=*',route=>route.fulfill({json:{
+    total:1,items:[item],pages:1,page:1}}));
+  await page.route('**/api/update-verify',route=>{
+    expect(route.request().postDataJSON()).toEqual({request_id:item.id,fingerprint:item.fingerprint});
+    return route.fulfill({json:{request_id:item.id,fingerprint:item.fingerprint,kind:'definitions',
+      state:'advanced',stale:true,age_hours:60,reviewed:'ClamAV 1/123/old',observed:'ClamAV 1/124/new'}});
+  });
+  await page.goto('/#token=fixture-session');
+  await page.getByRole('button',{name:'Activity log'}).click();
+  const panel = page.getByRole('region',{name:'Reviewed updates'});
+  await panel.getByText('Check definitions').click();
+  await expect(panel).toContainText('Database serial advanced · 60h old · Older than 48 hours');
+  await expect(panel).toContainText('Installed · ClamAV 1/124/new');
+});

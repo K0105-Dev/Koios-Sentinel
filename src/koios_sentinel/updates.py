@@ -254,17 +254,30 @@ def verify_update(policy, request_id, runner=command, marker=Path('/run/reboot-r
         raise ValueError('Verification paused by owner controls')
     request = policy.get(request_id)
     action = Action(**request['action'])
+    if request['state'] != 'approved' or action.fingerprint() != request['fingerprint']:
+        raise ValueError('Choose an approved update review')
+    adapter = action.parameters.get('adapter')
     changes = action.parameters.get('changes')
-    if (request['state'] != 'approved' or action.operation != 'install_update'
-            or action.parameters.get('adapter') != 'apt_simulation'
-            or action.fingerprint() != request['fingerprint'] or not changes):
-        raise ValueError('Choose an approved APT simulation')
-    checks = installed_versions(changes, runner)
-    matched = sum(row['state'] == 'matched' for row in checks)
-    result = dict(request_id=request_id, fingerprint=request['fingerprint'], checks=checks,
-                  matched=matched, total=len(checks), verified=matched == len(checks),
-                  restart='requested' if marker.is_file() else 'unknown',
-                  limitation='Version check only. This does not verify application health or who installed the packages.')
+    if action.operation == 'refresh_definitions' and adapter == 'clamav_definition_review':
+        before = action.parameters['installed']
+        info = definitions(runner)
+        previous = int(before.split('/')[1])
+        current = int(info['version'].split('/')[1])
+        state = 'advanced' if current > previous else 'unchanged' if current == previous else 'regressed'
+        result = dict(request_id=request_id, fingerprint=request['fingerprint'], kind='definitions',
+                      reviewed=before, observed=info['version'], state=state, stale=info['stale'],
+                      age_hours=info['age_hours'], verified=state == 'advanced' and info['stale'] is False,
+                      limitation='Local database only. This cannot confirm the latest available version, '
+                                 'who refreshed it or whether running services reloaded it.')
+    elif action.operation == 'install_update' and adapter == 'apt_simulation' and changes:
+        checks = installed_versions(changes, runner)
+        matched = sum(row['state'] == 'matched' for row in checks)
+        result = dict(request_id=request_id, fingerprint=request['fingerprint'], checks=checks,
+                      matched=matched, total=len(checks), verified=matched == len(checks),
+                      restart='requested' if marker.is_file() else 'unknown',
+                      limitation='Version check only. This does not verify application health or who installed the packages.')
+    else:
+        raise ValueError('Choose an approved APT or ClamAV review')
     with policy.store.connect() as db:
         db.execute('BEGIN IMMEDIATE')
         current = db.execute('SELECT state, action FROM action_requests WHERE id=?', (request_id,)).fetchone()
@@ -275,26 +288,27 @@ def verify_update(policy, request_id, runner=command, marker=Path('/run/reboot-r
 
 
 def reviewed_updates(store, page):
-    """List retained APT decisions independently of the rolling activity feed."""
+    """List retained update decisions independently of the rolling activity feed."""
     if page < 1:
         raise ValueError('Invalid review page')
-    where = """state='approved' AND json_extract(action,'$.operation')='install_update'
-        AND json_extract(action,'$.parameters.adapter')='apt_simulation'"""
+    where = """state='approved' AND (json_extract(action,'$.operation'),
+        json_extract(action,'$.parameters.adapter')) IN (
+        ('install_update','apt_simulation'), ('refresh_definitions','clamav_definition_review'))"""
     with store.connect() as db:
         db.execute('BEGIN')
         total = db.execute(f'SELECT count(*) FROM action_requests WHERE {where}').fetchone()[0]
         pages = max(1, (total + 9) // 10)
         page = min(page, pages)
         rows = db.execute(f"""SELECT id, decided_at, json_extract(action,'$.target'),
-            json_array_length(action,'$.parameters.changes'), fingerprint,
+            json_array_length(action,'$.parameters.changes'), fingerprint, json_extract(action,'$.operation'),
             (SELECT time FROM audit WHERE request_id=action_requests.id AND event='update_versions_checked'
              ORDER BY sequence DESC LIMIT 1)
             FROM action_requests WHERE {where} ORDER BY decided_at DESC, id LIMIT 10 OFFSET ?""",
             ((page - 1) * 10,)).fetchall()
     return dict(page=page, pages=pages, total=total, items=[
         dict(id=identifier, reviewed=reviewed, target=target, count=count,
-             fingerprint=fingerprint, last_check=checked)
-        for identifier, reviewed, target, count, fingerprint, checked in rows])
+             fingerprint=fingerprint, last_check=checked, operation=operation)
+        for identifier, reviewed, target, count, fingerprint, operation, checked in rows])
 
 
 def queue_review(policy, report_id, fingerprint, package=None):

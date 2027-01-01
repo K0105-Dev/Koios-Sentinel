@@ -890,3 +890,11 @@ Both installed daily reports reconcile with the new fixed-label gap counts.
 Day two had 103 file size limits, one time limit, 23 access denials and
 two excluded special files. Scan limits and permissions are unchanged.
 All 246 Python tests, 38 Chromium tests and Linux bundle checks passed.
+
+### ClamAV definition verification
+
+The installed CLI compared the live database with an isolated review
+and returned 1 for the unchanged serial. No refresh ran. Tests cover
+advanced and regressed serials, stale and future timestamps, approvals,
+maintenance and dashboard rendering. All 247 Python tests, 39 browser
+tests and Linux bundle checks passed.

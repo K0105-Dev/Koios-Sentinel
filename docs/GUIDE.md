@@ -581,10 +581,20 @@ for a private test authority that checks cancellation on pipe closure and timeou
 
 ### Verify installed versions after a reviewed update
 
+For an approved ClamAV definition review, open **Activity log → Reviewed
+updates → Check definitions** or run `koios-sentinel update-verify REQUEST_ID`.
+Koios reads the local ClamAV version without contacting a repository. Exit
+0 requires a higher database serial than at review and a known age of at
+most 48 hours. An unchanged, older, stale or undated database returns 1.
+A failed version probe returns 2. The check cannot establish whether the
+latest published definitions are installed or a running service reloaded them.
+
+#### APT package checks
+
 On Linux, open **Activity log → Reviewed updates** and select **Verify
 installed versions** for the plan you reviewed. Expand **Review fingerprint**
-to distinguish plans for the same package. This section appears when
-approved APT simulations are available. Emergency stop and maintenance
+to distinguish plans for the same package. Approved APT simulations appear alongside
+approved definition reviews. Emergency stop and maintenance
 pause checks. The CLI equivalent is `koios-sentinel update-verify REQUEST_ID`
 with the ID of an approved APT simulation. Run it after installing through your system updater or
 to check what remains pending. It takes one read-only dpkg snapshot and

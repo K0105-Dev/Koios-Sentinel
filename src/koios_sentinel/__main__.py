@@ -110,7 +110,7 @@ def main(argv=None):
     auth = commands.add_parser('auth-check', help='exercise polkit for one approved APT simulation without installation')
     auth.add_argument('request_id')
     auth.add_argument('fingerprint')
-    verify = commands.add_parser('update-verify', help='compare installed versions with an approved APT simulation')
+    verify = commands.add_parser('update-verify', help='check installed packages or ClamAV definitions after review')
     verify.add_argument('request_id')
     update = commands.add_parser('update-preview', help='simulate one cached APT upgrade and its dependencies')
     update.add_argument('package')

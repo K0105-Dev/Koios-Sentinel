@@ -201,3 +201,33 @@ Conf app (2 stable [amd64])"""
             check('matched')
             drill.install(root, '1')
             check('prior_version')
+
+    def test_definition_review_checks_serial_and_freshness(self):
+        from datetime import datetime, timedelta
+        from koios_sentinel.updates import definition_preview, reviewed_updates, verify_update
+        def version(serial, hours):
+            def probe(argv):
+                self.assertEqual(argv, ['/usr/bin/clamscan', '--version'])
+                stamp = datetime.now() - timedelta(hours=hours)
+                return dict(ok=True, text=f'ClamAV 1.4.7/{serial}/{stamp:%a %b %d %H:%M:%S %Y}')
+            return probe
+
+        action = definition_preview(version(123, 60))
+        req = self.policy.request(action)
+        with self.assertRaises(ValueError):
+            verify_update(self.policy, req['id'], version(124, 1))
+        with patch('koios_sentinel.updates.definition_preview', return_value=action):
+            self.policy.decide(req['id'], req['fingerprint'], True)
+        for serial, hours, state, passed in [
+                (123, 1, 'unchanged', False), (122, 1, 'regressed', False),
+                (124, 49, 'advanced', False), (124, -1, 'advanced', False),
+                (124, 1, 'advanced', True)]:
+            result = verify_update(self.policy, req['id'], version(serial, hours))
+            self.assertEqual((result['state'], result['verified']), (state, passed))
+            self.assertEqual(self.policy.history()[0]['details'], result)
+        item = reviewed_updates(self.policy.store, 1)['items'][0]
+        self.assertEqual(item['operation'], 'refresh_definitions')
+        self.assertTrue(item['last_check'])
+        self.policy.control('maintenance_mode', True)
+        with self.assertRaises(ValueError):
+            verify_update(self.policy, req['id'], version(125, 1))
