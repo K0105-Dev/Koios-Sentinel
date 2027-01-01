@@ -123,6 +123,21 @@ export function Pilot({pilot, inspect}) {
     <p>Only daily service runs count. A partial scan counts if the final attempt checked files and was not deferred.
       Retries stay with the day the run began.</p>
     <p>These results do not verify missed-run catch-up or enable automatic changes.</p>
+    <section aria-label="Recovery drills">
+      <h3>Recovery drills</h3>
+      {pilot.recovery ? <>
+        <p>Latest run · {pilot.recovery.state} · {new Date(pilot.recovery.started_at).toLocaleString()}</p>
+        {Object.entries({file:'File restoration', package:'Debian package rollback', definitions:'ClamAV database rollback'}).map(([key, title]) => {
+          const check = pilot.recovery.checks[key];
+          return <div className="queue-row" key={key}>
+            <strong>{title}</strong><span>{check.state.replaceAll('_',' ')}
+            {check.seconds != null && ' · '+check.seconds+'s'}{check.error && ' · '+check.error}</span>
+          </div>;
+        })}
+        <p>These checks use disposable copies. They cannot verify recovery of live system changes.</p>
+      </> : <p>No recorded recovery drills.</p>}
+      <small>Run <code>koios-sentinel pilot-drill</code> locally to test file, package and definition recovery.</small>
+    </section>
     {pilot.finding_totals && <section aria-label="Pilot assessments">
       <h3>Finding assessments</h3>
       <p>{assessmentSummary(pilot.finding_totals)}</p>

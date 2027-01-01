@@ -855,3 +855,18 @@ the daily totals. An assessment records your judgment only. It cannot
 declare a file safe, silence an alert, change the pilot eligibility check
 or authorize a quarantine. The local audit records the report ID, finding
 number and label. Labels stay out of cloud summaries and device check-ins.
+
+## Record pilot recovery checks
+
+Run `koios-sentinel pilot-drill` on Linux to exercise file restoration,
+Debian package rollback and ClamAV database rollback in sequence. The
+individual drill prerequisites above still apply. Choose an idle period
+between scans. The suite holds the scan lock and checks for emergency
+stop and maintenance between drills. An active drill can finish first.
+
+**Daily pilot** and `koios-sentinel pilot` show the latest run and its
+timestamp. A worker that disappears without recording completion leaves
+an interrupted result. Rerun the suite explicitly to collect new evidence.
+The local activity log retains progress and final summaries. Only the
+isolated fixtures receive synthetic approvals. Results do not enable
+changes, count toward daily scan coverage or prove live system recovery.

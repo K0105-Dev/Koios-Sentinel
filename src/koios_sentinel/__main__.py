@@ -68,6 +68,7 @@ def main(argv=None):
     commands.add_parser('definition-drill', help='test offline ClamAV database replacement and rollback in private copies')
     commands.add_parser('package-drill', help='test isolated dpkg upgrade and rollback using Bubblewrap')
     commands.add_parser('recovery-drill', help='interrupt and restore a disposable fixture in isolated state')
+    commands.add_parser('pilot-drill', help='run disposable recovery checks and record local pilot evidence')
     commands.add_parser('pilot', help='show seven local days of daily scan evidence')
     commands.add_parser('status', help='show observation and stop state')
     commands.add_parser('stop', help='persistently stop new background work')
@@ -240,6 +241,11 @@ def main(argv=None):
             results = check_workers(store)
             print(json.dumps(results, indent=2))
             return 2 if 'unavailable' in results.values() else 0
+        if args.command == 'pilot-drill':
+            from .pilot_drill import run
+            result = run(store)
+            print(json.dumps(result, indent=2))
+            return 0 if result['state'] == 'passed' else 2
         if args.command == 'pilot':
             print(json.dumps(pilot(store), indent=2))
             return 0

@@ -531,3 +531,20 @@ test('pilot assessments persist locally and keep scan severity unchanged', async
   await page.getByRole('button',{name:'Report history'}).click();
   await expect(page.getByRole('row').filter({hasText:'Antivirus'})).toContainText('urgent');
 });
+
+test('daily pilot distinguishes interrupted recovery from untested checks', async ({page}) => {
+  await page.route('**/api/jobs', async route => {
+    const response = await route.fetch();
+    const jobs = await response.json();
+    jobs.pilot.recovery = {state:'interrupted',started_at:'2026-12-31T10:00:00Z',
+      checks:{file:{state:'passed',seconds:0.5},package:{state:'interrupted'},definitions:{state:'not_run'}}};
+    await route.fulfill({json:jobs});
+  });
+  await page.goto('/#token=fixture-session');
+  await page.getByRole('button',{name:'Daily pilot'}).click();
+  const drills = page.getByRole('region',{name:'Recovery drills'});
+  await expect(drills).toContainText('Latest run · interrupted');
+  await expect(drills).toContainText('passed · 0.5s');
+  await expect(drills).toContainText('not run');
+  await expect(drills).toContainText('disposable copies');
+});

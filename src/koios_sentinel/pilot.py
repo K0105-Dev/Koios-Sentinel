@@ -103,6 +103,7 @@ def pilot(store, today=None):
             observed.append(day)
     totals = {key: sum(attempt[key] for groups in days.values() for group in groups for attempt in group)
               for key in ('findings', 'possible_false_alarms', 'concerns', 'unreviewed')}
-    return {'days': days, 'observed_days': len(observed), 'finding_totals': totals,
+    from .pilot_drill import evidence
+    return {'days': days, 'recovery': evidence(store), 'observed_days': len(observed), 'finding_totals': totals,
             'without_usable_scan': [day for day in days if day not in observed],
             'mode': 'observation', 'catch_up_verification': 'requires separate evidence'}

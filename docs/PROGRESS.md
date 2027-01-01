@@ -671,3 +671,13 @@ with their report and stay outside redacted summaries. 202 Python and
 30 browser tests passed, along with Linux lifecycle and Windows ZIP viewer
 checks. Both archives rebuilt. The live pilot has one usable day and no
 detections. The dashboard rejected an unauthenticated write.
+
+### Recorded recovery drills
+
+Ran the new pilot-drill command with real disposable file, dpkg and
+ClamAV fixtures. All three passed. The installed pilot view reads the
+summary separately from daily coverage. Tests covered interrupted work,
+stop between drills, incomplete verification and privacy. 206 Python tests
+passed. The first browser run timed out on weekly schedule rendering.
+All 31 browser tests passed on a separate rerun. Rebuilt both archives
+and passed Linux offline lifecycle and Windows ZIP viewer acceptance.
