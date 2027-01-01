@@ -764,3 +764,13 @@ access change is offered. Synthetic journal fixtures verified port parsing,
 ambiguous fields and redaction. All 220 Python tests, 33 browser tests and
 the Linux bundle lifecycle passed. The installed wheel passed all eight
 firewall evidence tests and the desktop served the rebuilt dashboard.
+
+### Permission denial diagnostics
+
+The installed watch-app command recorded a real denied launch in temporary
+state without retaining the program path or arguments. Application-defined
+permission codes are separate from launch denials. Synthetic kernel records
+tested AppArmor process and timestamp matching. A live AppArmor denial
+remains unverified. All 223 Python and 33 browser tests passed, along with
+Linux bundle lifecycle checks, nine installed application tests and the
+native CUPS and Samba failure fixture.

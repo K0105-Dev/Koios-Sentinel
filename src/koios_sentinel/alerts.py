@@ -53,6 +53,12 @@ def notification_text(report, kind, device_alias='This device'):
                 body += '\nAn application returned a code mapped to device discovery failure.'
             elif report.get('symptom') == 'connection':
                 body += '\nAn application reported a connection failure.'
+        if report.get('evidence', {}).get('launch_denied'):
+            body += '\nThe operating system denied application launch.'
+        elif report.get('symptom') == 'permission_denied':
+            body += '\nAn application reported an access denial.'
+        if report.get('evidence', {}).get('apparmor_denials'):
+            body += '\nAppArmor logged a denial during this run. The cause remains unconfirmed.'
         if report.get('symptom') == 'unexpected_exit':
             facts = report.get('evidence', {})
             if type(facts.get('main_signal')) is int:

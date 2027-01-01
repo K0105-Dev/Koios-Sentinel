@@ -84,6 +84,8 @@ function IncidentEvidence({report, disabled, onReport}) {
   if ('service_state' in facts) labels.service_state = 'Current user service state';
   if ('service_result' in facts) labels.service_result = 'Service failure reason';
   if ('main_exit_status' in facts) labels.main_exit_status = 'Main process exit code';
+  if ('launch_denied' in facts) labels.launch_denied = 'Application launch denied';
+  if ('apparmor_denials' in facts) labels.apparmor_denials = 'Visible AppArmor denials during this run';
   if ('main_signal' in facts) labels.main_signal = 'Main process signal';
   const value = v => v == null ? 'Unavailable' : typeof v === 'boolean' ? (v ? 'Yes' : 'No') : String(v).replaceAll('_',' ').replaceAll('-',' ');
   return <section aria-label="Local diagnostic checks"><h3>Local diagnostic checks</h3>

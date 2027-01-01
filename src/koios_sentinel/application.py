@@ -4,6 +4,7 @@ import signal
 import sqlite3
 import subprocess
 import sys
+import time
 
 from .incidents import Incidents
 
@@ -23,7 +24,7 @@ def repeated_timeout(store, alias, dependency, timed_out):
 
 
 def watch(store, alias, argv, *, umask=-1, connection=(), timeouts=(), discovery=(), dependency=None,
-          allow_refresh=False):
+          allow_refresh=False, permissions=()):
     if not argv or any(not label.strip() or not label.isprintable() or len(label) > 256
                        for label in (alias, dependency) if label is not None):
         raise ValueError('Supply a valid local label and a program to run')
@@ -32,19 +33,32 @@ def watch(store, alias, argv, *, umask=-1, connection=(), timeouts=(), discovery
     if discovery and not dependency:
         raise ValueError('Discovery codes require a dependency label')
     mappings = {}
-    for kind, codes in [('discovery', discovery), ('connection', connection), ('timeout', timeouts)]:
+    for kind, codes in [('permission_denied', permissions), ('discovery', discovery), ('connection', connection), ('timeout', timeouts)]:
         for code in codes:
             if not 1 <= code <= 255 or mappings.setdefault(code, kind) != kind:
                 raise ValueError('Use distinct exit codes from 1 to 255 for each failure type')
     # The child shares the terminal and receives keyboard interrupts directly.
     # Never send a second interrupt, replay a command or terminate the app.
-    with subprocess.Popen(argv, umask=umask) as child:
+    started = time.time_ns() // 1000
+    try:
+        process = subprocess.Popen(argv, umask=umask)
+    except PermissionError:
+        print('Koios could not start the application. Permission denied.', file=sys.stderr)
+        try:
+            if not store.setting('emergency_stop', False):
+                repeated_timeout(store, alias, dependency, False)
+                Incidents(store).record(alias, 'permission_denied', launch_denied=True)
+        except (OSError, ValueError, sqlite3.Error):
+            print('Koios could not record application diagnostics.', file=sys.stderr)
+        return 126
+    with process as child:
         while True:
             try:
                 status = child.wait()
                 break
             except KeyboardInterrupt:
                 continue
+    finished = time.time_ns() // 1000
     result = status if status >= 0 else 128 - status
     try:
         if store.setting('emergency_stop', False):
@@ -57,7 +71,8 @@ def watch(store, alias, argv, *, umask=-1, connection=(), timeouts=(), discovery
             return result
         kind = mappings.get(status, 'unexpected_exit')
         peer = dependency if kind != 'unexpected_exit' else None
-        Incidents(store).record(alias, kind, peer, exit_status=status, allow_refresh=allow_refresh)
+        Incidents(store).record(alias, kind, peer, exit_status=status, allow_refresh=allow_refresh,
+                                process_window=(child.pid, started, finished))
     except (OSError, ValueError, sqlite3.Error):
         print('Koios could not record application diagnostics.', file=sys.stderr)
     return result

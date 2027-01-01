@@ -90,6 +90,40 @@ def peer_evidence(dependency, runner=command, hosts=Path('/etc/hosts')):
     return facts
 
 
+def apparmor_denials(pid, started, finished, runner=command):
+    """Count matching kernel denials without retaining process IDs or audit text."""
+    if started > finished:
+        return None
+    since = max(started, finished - 600_000_000)
+    result = runner(['/usr/bin/journalctl', '-k', f'--since=@{since // 1000000}',
+                     '--grep=apparmor="DENIED"', '--output=json', '--output-fields=MESSAGE',
+                     '--no-pager', '-n', '256'])
+    if not result['ok'] or not result['text'].strip():
+        return None
+    matches = 0
+    for line in result['text'].splitlines():
+        try:
+            row = json.loads(line)
+            if not since <= int(row['__REALTIME_TIMESTAMP']) <= finished:
+                continue
+            message = row['MESSAGE']
+            if not isinstance(message, str):
+                return None
+            # Ignore quoted names, paths and other values containing field-like text.
+            parts = message.split('"')
+            if len(parts) % 2 == 0:
+                return None
+            outside = '""'.join(parts[::2])
+            ids = re.findall(r'(?:^| )pid=([0-9]+)(?= |$)', outside)
+            denied = any((part == 'apparmor=' or part.endswith(' apparmor=')) and parts[index + 1] == 'DENIED'
+                         for index, part in enumerate(parts[:-1]) if index % 2 == 0)
+            if ids == [str(pid)] and denied:
+                matches += 1
+        except (KeyError, ValueError, TypeError):
+            return None
+    return matches
+
+
 def outbound_blocks(peers, runner):
     """Match literal peers locally without passing user input to journalctl."""
     result = runner(['/usr/bin/journalctl', '-k', '--since=-10min', '--grep=^\\[UFW BLOCK\\]',
@@ -186,6 +220,10 @@ def correlation(app, kind, dependency, facts):
         return ['name_configuration', dependency], RESOLVER_NOTE
     if kind in NETWORK and dependency:
         return ['dependency', dependency], 'Failures may share a dependency. The cause is unconfirmed.'
+    if facts.get('launch_denied'):
+        return [app, 'launch_denied'], 'The operating system denied launch. The application did not start.'
+    if kind == 'permission_denied' and facts.get('main_exit_status'):
+        return [app, kind, dependency], 'The application returned a code mapped to an access denial. Check its output before changing permissions.'
     if kind == 'permission_denied':
         return [app, kind, dependency], 'Access was denied. Review permissions before changing settings.'
     if kind == 'unexpected_exit' and facts['memory_pressure']:
@@ -272,7 +310,8 @@ class Incidents:
                     current=dict(step=current[0], result=current[1], recorded=current[2]) if current else None,
                     prior=[dict(step=step, worked=worked, total=count) for step, worked, count in prior])
 
-    def record(self, app, kind, dependency=None, source_id=None, service_fields=None, *, exit_status=None, allow_refresh=False):
+    def record(self, app, kind, dependency=None, source_id=None, service_fields=None, *, exit_status=None,
+               allow_refresh=False, launch_denied=False, process_window=None):
         if kind not in KINDS or not app or any(not isinstance(v, str) or not v.isprintable()
                 or not v.strip() or len(v) > 256 for v in (app, dependency) if v is not None):
             raise ValueError('Invalid incident type, application or dependency')
@@ -283,6 +322,10 @@ class Incidents:
                 if db.execute('SELECT 1 FROM incident_events WHERE source_id=?', (source_id,)).fetchone():
                     return None
         facts = dict(self.probe())
+        if launch_denied:
+            facts['launch_denied'] = True
+        if process_window:
+            facts['apparmor_denials'] = apparmor_denials(*process_window)
         if kind in NETWORK and exit_status is not None:
             facts['mapped_network_exit'] = True
         if kind in NETWORK and (app != 'Printing' or exit_status is not None):
@@ -294,7 +337,7 @@ class Incidents:
             if 'journal_time' in service_fields:
                 facts['failure_time'] = service_fields['journal_time']
             facts.update(service_evidence(service_fields))
-        if (kind == 'unexpected_exit' or kind in NETWORK) and exit_status is not None:
+        if exit_status is not None:
             if exit_status < 0:
                 facts['main_signal'] = -exit_status
             else:
@@ -320,6 +363,8 @@ class Incidents:
             apps.add(app)
             report.update(incident_id=incident, affected_apps=sorted(apps))
             report['findings'].append(dict(kind=kind, summary=kind.replace('_', ' ').capitalize() + '. ' + explanation))
+            if facts.get('apparmor_denials'):
+                report['findings'].append(dict(kind='apparmor', summary='AppArmor logged a denial for the watched process. Its connection to the failure is unconfirmed.'))
             if not prior:
                 report['severity'] = 'urgent'
             finish_report(report)
@@ -339,6 +384,8 @@ class Incidents:
         report['coverage'].update(discovered=len(facts), checked=sum(v is not None for v in facts.values()))
         report['skipped'] = [dict(path=k, reason='Evidence unavailable') for k,v in facts.items() if v is None]
         report['limitations'] = ['A configured resolver or route does not establish reachability. These readings exclude any separate owner-enabled discovery lookup. No crash dump was collected.']
+        if 'apparmor_denials' in facts:
+            report['limitations'].append('Only the direct process and the latest 256 visible AppArmor denials in its final ten minutes are checked. Missing or delayed logs can hide denials.')
         if facts.get('mapped_network_exit'):
             report['limitations'].append('The symptom comes from a configured exit code. Other failures may return the same code. The dependency is a peer label, not a local queue name.')
         if 'failure_time' in facts:

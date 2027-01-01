@@ -624,6 +624,23 @@ restarts it. The local report includes the label and exit evidence, omitting
 arguments, output and crash dumps. Shell history and OS process listings
 can still expose command arguments.
 
+### Permission failures
+
+When the operating system refuses to start the selected program, Koios
+returns 126 and records a launch denial under the local label. It does
+not change permissions or retry. For a program that starts and reports
+access errors through a documented exit code, supply that code with
+`--permission-code` before the label. An exit code alone cannot prove
+which permission failed.
+
+When a watched process exits and triggers diagnostics, Koios checks up to
+256 visible AppArmor denial records from the kernel journal during the
+last ten minutes of the run. It counts matches for the direct process ID
+and time window. The report excludes IDs, audit lines and paths. A denial
+may be unrelated to the failure. Child processes, delayed records and
+other permission systems can be missed. Missing or unreadable evidence
+appears as unavailable.
+
 ### Connection failures and repeated timeouts
 
 For a program that returns 7 on connection failure and 28 on timeout, use

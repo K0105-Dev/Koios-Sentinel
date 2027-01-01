@@ -86,3 +86,41 @@ class ApplicationTests(unittest.TestCase):
             run = self.launch("print('ran')", *options)
             self.assertEqual(run.returncode, 2)
             self.assertEqual(run.stdout, '')
+
+    def test_denied_launch_omits_path_and_arguments(self):
+        path = self.store.directory / 'private-program'
+        path.write_text('#!/bin/sh\nexit 0\n')
+        path.chmod(0o600)
+        run = subprocess.run([sys.executable, '-m', 'koios_sentinel', '--state-dir',
+            str(self.store.directory), 'watch-app', 'Editor', '--', str(path), 'private argument'],
+            capture_output=True, text=True, timeout=15)
+        self.assertEqual(run.returncode, 126)
+        report, = self.store.reports()
+        self.assertEqual(report['symptom'], 'permission_denied')
+        self.assertTrue(report['evidence']['launch_denied'])
+        self.assertNotIn('main_exit_status', report['evidence'])
+        self.assertNotIn('private', run.stderr + json.dumps(report))
+        self.assertIn('denied application launch', notification_text(report, 'urgent_finding')[1])
+
+    def test_mapped_permission_exit(self):
+        run = self.launch('raise SystemExit(13)', '--permission-code', '13')
+        self.assertEqual(run.returncode, 13)
+        report, = self.store.reports()
+        self.assertEqual(report['symptom'], 'permission_denied')
+        self.assertEqual(report['evidence']['main_exit_status'], 13)
+        self.assertNotIn('launch_denied', report['evidence'])
+        self.assertIn('apparmor_denials', report['evidence'])
+        self.assertNotIn('apparmor_denials', json.dumps(redacted(report)))
+
+    def test_apparmor_pid_and_time_filter(self):
+        from koios_sentinel.incidents import apparmor_denials
+        def row(stamp, fields):
+            return json.dumps({'__REALTIME_TIMESTAMP': str(stamp),
+                'MESSAGE': 'audit: apparmor="DENIED" name="/private pid=123 user" ' + fields})
+        def runner(argv):
+            self.assertNotIn('private', str(argv))
+            return dict(ok=True, text='\n'.join([row(90,'pid=123'), row(101,'pid=123'),
+                row(102,'pid=1234'), row(103,'ppid=123'), row(104,'pid=45'), row(210,'pid=123')]))
+        self.assertEqual(apparmor_denials(123, 100, 200, runner), 1)
+        for result in (dict(ok=False), dict(ok=True, text=''), dict(ok=True, text='{}')):
+            self.assertIsNone(apparmor_denials(123, 100, 200, lambda argv: result))
