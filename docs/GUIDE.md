@@ -608,7 +608,16 @@ signals locally. Duplicate observations of one invocation skip repeat probes.
 Out-of-memory kills can share an incident across applications when available
 memory is also low. A timeout alone does not establish a network outage.
 Popups use fixed explanations. Koios does not read crash dumps or restart
-failed services. Failures that clear between polls can be missed.
+failed services.
+
+To catch services that recover between polls, the same command checks the
+latest 100 visible user-manager failure events from the last ten minutes
+of this boot. It requests unit names, invocation IDs and failure reasons
+from the systemd journal. Message bodies and command lines are excluded.
+Reports distinguish the failure time from the later diagnostic readings.
+A service may already be running again. Limited journal access, bursts of
+failures, long gaps between polls and unsupported manager paths can leave
+gaps. An empty result does not prove that no service failed.
 
 Open an incident and choose **Retry diagnostics** to collect new local
 readings. For a user service, Koios also checks its current state. The

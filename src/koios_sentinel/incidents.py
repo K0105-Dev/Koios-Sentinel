@@ -1,5 +1,5 @@
 """Local incident correlation with immutable per-observation reports."""
-from datetime import datetime, timedelta
+from datetime import datetime, timedelta, timezone
 import ipaddress
 import json
 from pathlib import Path
@@ -271,7 +271,9 @@ class Incidents:
         if app == 'Printing' and kind == 'discovery':
             facts['print_queue'] = queue_status(dependency)
         if kind == 'failed_service' and service_fields is not None:
-            facts['service_state'] = 'failed'
+            facts['service_state'] = 'failed' if 'journal_time' not in service_fields else 'failed_at_event'
+            if 'journal_time' in service_fields:
+                facts['failure_time'] = service_fields['journal_time']
             facts.update(service_evidence(service_fields))
         group, explanation = correlation(app, kind, dependency, facts)
         grouping = json.dumps(group)
@@ -308,6 +310,8 @@ class Incidents:
         report['coverage'].update(discovered=len(facts), checked=sum(v is not None for v in facts.values()))
         report['skipped'] = [dict(path=k, reason='Evidence unavailable') for k,v in facts.items() if v is None]
         report['limitations'] = ['A configured resolver or route does not establish reachability. These readings exclude any separate owner-enabled discovery lookup. No crash dump was collected.']
+        if 'failure_time' in facts:
+            report['limitations'].append('The journal recorded an earlier failure. The service may have recovered. Other readings reflect diagnostic time.')
         if 'hosts_addresses' in facts:
             report['limitations'].append('Only /etc/hosts was checked for this name. A missing entry does not indicate a DNS failure. Firewall counts include all matching addresses.')
         if 'ufw_outbound' in facts:
@@ -398,3 +402,41 @@ class Incidents:
             if report:
                 reports.append(report['id'])
         return {'reports': reports, 'unverified': missing + max(0, len(units)-100)}
+
+    def recent_failures(self, runner=command):
+        """Catch failures cleared between polls using only manager metadata."""
+        if self.store.setting('emergency_stop', False):
+            raise ValueError('Emergency stop is active')
+        result = runner(['journalctl', '--user', '--boot', '--since=-10min', '--lines=101',
+                         '--no-pager', '--output=json',
+                         '--output-fields=USER_UNIT,USER_INVOCATION_ID,UNIT_RESULT',
+                         '_EXE=/usr/lib/systemd/systemd',
+                         'MESSAGE_ID=d9b373ed55a64feb8242e02dbe79a49c'])
+        if not result['ok']:
+            return dict(reports=[], unverified=1)
+        lines = result['text'].splitlines()
+        reports = []
+        missing = max(0, len(lines) - 100)
+        for line in lines[-100:]:
+            try:
+                entry = json.loads(line)
+                unit = entry['USER_UNIT']
+                identity = entry['USER_INVOCATION_ID']
+                reason = entry['UNIT_RESULT']
+                timestamp = entry['__REALTIME_TIMESTAMP']
+                if not (re.fullmatch(r'[a-zA-Z0-9][a-zA-Z0-9_.@:-]{0,240}\.service', unit)
+                        and re.fullmatch('[a-f0-9]{32}', identity)
+                        and re.fullmatch('[0-9]{16}', timestamp)
+                        and reason in SERVICE_RESULTS):
+                    raise ValueError
+            except (TypeError, KeyError, ValueError):
+                missing += 1
+                continue
+            if unit.startswith('koios-sentinel'):
+                continue
+            event_time = datetime.fromtimestamp(int(timestamp) / 1_000_000, tz=timezone.utc)
+            report = self.record(unit, 'failed_service', source_id=unit + '/' + identity,
+                                 service_fields=dict(Result=reason, journal_time=event_time.isoformat()))
+            if report:
+                reports.append(report['id'])
+        return dict(reports=reports, unverified=missing)

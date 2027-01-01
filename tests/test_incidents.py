@@ -78,6 +78,37 @@ class IncidentTests(unittest.TestCase):
         self.assertNotEqual(c['incident_id'], b['incident_id'])
         self.assertEqual(c['status'], 'incomplete')
 
+    def test_journal_catches_transient_failure_once_and_excludes_private_fields(self):
+        entry = dict(USER_UNIT='private.service', USER_INVOCATION_ID='a'*32,
+                     UNIT_RESULT='exit-code', __REALTIME_TIMESTAMP='1798698916200811',
+                     MESSAGE='secret', COREDUMP='secret')
+        def journal(argv):
+            self.assertIn('_EXE=/usr/lib/systemd/systemd', argv)
+            self.assertIn('--output-fields=USER_UNIT,USER_INVOCATION_ID,UNIT_RESULT', argv)
+            return dict(ok=True, text=json.dumps(entry))
+        first = self.inc.recent_failures(journal)
+        self.assertEqual(first['unverified'], 0)
+        report = self.store.get(first['reports'][0])
+        self.assertEqual(report['evidence']['service_state'], 'failed_at_event')
+        self.assertEqual(report['evidence']['service_result'], 'exit-code')
+        self.assertNotIn('secret', json.dumps(report))
+        self.assertNotIn('private.service', json.dumps(redacted(report)))
+        self.assertEqual(self.inc.recent_failures(journal)['reports'], [])
+        self.assertIsNone(self.inc.record('private.service', 'failed_service',
+                                          source_id='private.service/' + 'a'*32))
+        entry['USER_INVOCATION_ID'] = 'b'*32
+        second = self.store.get(self.inc.recent_failures(journal)['reports'][0])
+        self.assertEqual(second['incident_id'], report['incident_id'])
+        self.assertNotEqual(second['severity'], 'urgent')
+
+    def test_journal_rejects_invalid_rows_and_respects_stop(self):
+        self.assertEqual(self.inc.recent_failures(lambda _: dict(ok=False))['unverified'], 1)
+        self.assertEqual(self.inc.recent_failures(lambda _: dict(ok=True, text='{}\nnot-json\n[]')),
+                         dict(reports=[], unverified=3))
+        self.store.set_setting('emergency_stop', True)
+        with self.assertRaises(ValueError):
+            self.inc.recent_failures(lambda _: self.fail('journal read during stop'))
+
     def test_failed_service_recheck_and_dedup(self):
         def runner(argv):
             if 'list-units' in argv:

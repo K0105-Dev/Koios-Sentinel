@@ -222,6 +222,9 @@ def main(argv=None):
                 result = incidents.record(args.application, args.symptom, args.dependency)
             else:
                 result = incidents.poll()
+                recent = incidents.recent_failures()
+                result['reports'].extend(recent['reports'])
+                result['unverified'] += recent['unverified']
             print(json.dumps(result, indent=2))
             return 1 if result.get('unverified') else 0
         if args.command in ('inventory', 'health'):

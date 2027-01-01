@@ -700,3 +700,14 @@ All 209 Python tests and the Linux bundle lifecycle passed. After installing
 the wheel, all 17 review tests and the Bubblewrap isolation check passed.
 Cancellation used a local test process. Cloud review stayed disabled on the
 pilot. The live outage check above predates this worker change.
+
+### Short-lived service failures
+
+The existing failed-services worker now checks recent systemd user journal
+failure metadata after polling active failures. An older fixture invocation
+from the real journal was replayed into a temporary store by widening the
+time window and filtering to that unit. The first pass recorded one exit
+failure and the second recorded none. The installed command with its normal
+ten-minute window returned zero reports and zero unverified rows in isolated
+state. All 211 Python tests and the Linux bundle lifecycle check passed.
+This covers systemd user services, not arbitrary application crashes.
