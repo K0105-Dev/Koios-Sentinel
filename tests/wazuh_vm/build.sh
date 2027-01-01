@@ -42,6 +42,26 @@ XML
 echo 'watched/marker.txt ! Koios lab marker ::/lab' > vm/agent/var/ossec/etc/lab-files.txt
 chmod u+rx manager/var/ossec/templates
 cp -a manager/var/ossec/templates vm/var/ossec/
+if [[ ${1:-} == pair ]]; then
+    mv vm/agent endpoint
+    sed -i 's@<address>127.0.0.1</address>@<address>192.0.2.1</address>@' endpoint/var/ossec/etc/ossec.conf
+    driver=$(modinfo -n e1000)
+    case "$driver" in
+        *.xz) xz -dc "$driver" > vm/e1000.ko ;;
+        *.zst) zstd -dc "$driver" > vm/e1000.ko ;;
+        *.ko) cp "$driver" vm/e1000.ko ;;
+        *) echo "Unsupported e1000 module format" >&2; exit 1 ;;
+    esac
+    cp vm/e1000.ko endpoint/
+    echo "001 lab-agent 192.0.2.2 $(od -An -N32 -tx1 /dev/urandom | tr -d ' \n')" > vm/var/ossec/etc/client.keys
+    cp vm/var/ossec/etc/client.keys endpoint/var/ossec/etc/
+    touch vm/manager-role endpoint/koios-disposable-guest
+    install -m755 "$(dirname "$0")/pair-init" endpoint/init
+    (cd endpoint && find . -print0 | cpio --null -o --quiet --owner=0:0 -H newc) > endpoint.cpio
+    init=pair-init
+else
+    init=init
+fi
 touch vm/koios-disposable-guest
-install -m755 "$(dirname "$0")/init" vm/init
+install -m755 "$(dirname "$0")/$init" vm/init
 (cd vm && find . -print0 | cpio --null -o --quiet --owner=0:0 -H newc) > root.cpio

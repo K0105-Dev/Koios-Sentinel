@@ -1,0 +1,48 @@
+#!/bin/sh
+[ "$$" = 1 ] && [ -f /koios-disposable-guest ] || exit 1
+/bin/busybox --install -s /bin
+export PATH=/bin
+mount -t devtmpfs devtmpfs /dev
+mount -t proc proc /proc
+mount -t sysfs sysfs /sys
+ip link set lo up
+insmod /e1000.ko || poweroff -f
+ip link set eth0 up
+d=/var/ossec
+chown -R 0:500 "$d"
+chown -R 500:500 "$d/logs" "$d/queue" "$d/tmp" "$d/var" "$d/stats"
+chmod -R g+rwX "$d/etc"
+if [ -f /manager-role ]; then
+    hostname manager
+    ip addr add 192.0.2.1/30 dev eth0
+    mkdir -p "$d/backup/db"
+    chown -R 500:500 "$d/backup"
+    for daemon in db analysisd remoted modulesd; do "$d/bin/wazuh-$daemon"; done
+    alerts=$d/logs/alerts/alerts.json
+    sent=0
+    for i in $(seq 1 45); do
+        sleep 1
+        [ -s "$alerts" ] || continue
+        lines=$(wc -l < "$alerts")
+        if [ "$lines" -gt "$sent" ]; then
+            sed -n "$((sent+1)),${lines}p" "$alerts"
+            sent=$lines
+            echo "LAB_SENT $sent"
+        fi
+        if [ "$sent" -ge 3 ] && grep -q 'fixture.txt' "$alerts" && grep -q 'marker.txt' "$alerts"; then break; fi
+    done
+else
+    hostname lab-agent
+    ip addr add 192.0.2.2/30 dev eth0
+    mkdir /watched
+    echo first >/watched/fixture.txt
+    echo benign >/watched/marker.txt
+    sleep 6
+    for daemon in agentd syscheckd; do "$d/bin/wazuh-$daemon"; done
+    sleep 10
+    echo modified >> /watched/fixture.txt
+    sleep 5
+    echo "LAB_FILE $(base64 /watched/fixture.txt)"
+fi
+cat "$d/logs/ossec.log"
+poweroff -f

@@ -773,7 +773,7 @@ in `/boot`, KVM, QEMU x86_64, BusyBox, cpio, dpkg-deb, curl, Bubblewrap
 and ClamAV with local definitions. Set `TMPDIR` to a private directory
 on a larger filesystem if needed.
 
-The test boots a disposable VM without a network adapter. The agent runs
+By default the test boots a disposable VM without a network adapter. The agent runs
 in a separate filesystem root and connects to the manager over loopback.
 A benign marker triggers a test-only Rootcheck rule. A file edit triggers
 real-time checksum monitoring. The manager sends two batches of JSON over
@@ -782,6 +782,25 @@ redaction, hashes and replay handling in a temporary database. A separate
 network namespace isolates the antivirus scan of the edited file.
 The VM omits the indexer and dashboard. The test installs no Wazuh
 services on the host and does not count toward daily scan coverage.
+
+### Separate agent and manager guests
+
+Add `--pair` to run two independent kernels and filesystems. Allow 6 GiB
+of guest RAM. This mode also needs `modinfo`, the running kernel’s e1000
+module and the matching decompressor for xz or zstd modules.
+
+```sh
+.venv/bin/python tests/wazuh_vm/acceptance.py --pair
+```
+
+A private Unix socket connects the two virtual network cards. Neither guest
+has a default route. The manager receives alerts over TCP from the agent
+at `192.0.2.2` using a fresh shared key. The test reads new manager records
+once per second via the serial console. It checks the agent address,
+requires the Rootcheck alert to arrive before the later file edit alert,
+and verifies that every batch reached the local database exactly once.
+This test ends after the two events. It does not measure long-term
+availability, recovery from network outages or physical laptop behavior.
 
 ## Continuous Wazuh 4.x alerts
 

@@ -955,3 +955,18 @@ The guest used serial output in two batches. It had no Wazuh indexer,
 so indexer and keystore warnings were expected. No host agent, external
 endpoint, continuous remote forwarding or 5.x compatibility was tested.
 Run the [manager test](GUIDE.md#isolated-wazuh-manager-test) to reproduce.
+
+### Wazuh forwarding between separate guests
+
+The installed Koios package passed both the single-guest and two-guest
+acceptance tests. In paired mode the Wazuh 4.14.12 agent and manager ran
+in separate KVM guests connected by a private virtual Ethernet link.
+Koios verified the agent address, received the Rootcheck event before the
+file change in a separate batch, and checked every committed byte offset.
+Rules 501, 510 and 550 arrived in both modes. Evidence retention, urgent
+alerting, hash checks, replay suppression and the offline antivirus scan
+passed. All 17 Wazuh unit tests passed.
+
+The manager forwarded JSON through its serial console during the short
+test. Sustained forwarding, outage recovery, Wazuh 5.x support and a
+physical second laptop remain unverified.
