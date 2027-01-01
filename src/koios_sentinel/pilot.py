@@ -129,3 +129,53 @@ def pilot(store, today=None):
     return {'days': days, 'recovery': evidence(store), 'observed_days': len(observed), 'finding_totals': totals,
             'without_usable_scan': [day for day in days if day not in observed],
             'mode': 'observation', 'catch_up_verification': catch_up_evidence(store)}
+
+
+def daily_service(runner):
+    """Sample local systemd state without using it as coverage evidence."""
+    fields = ('Id,LoadState,ActiveState,SubState,MainPID,ExecMainStartTimestamp,'
+              'MemoryCurrent,CPUUsageNSec,NextElapseUSecRealtime')
+    result = runner(['/usr/bin/systemctl', '--user', 'show', '--timestamp=unix',
+                     '--property=' + fields, 'koios-sentinel.service', 'koios-sentinel.timer'], timeout=3)
+    if not result['ok']:
+        return None
+    units = {}
+    for block in result['text'].strip().split('\n\n'):
+        values = dict(line.split('=', 1) for line in block.splitlines() if '=' in line)
+        if values.get('LoadState') == 'loaded':
+            units[values.get('Id')] = values
+    service = units.get('koios-sentinel.service', {})
+    timer = units.get('koios-sentinel.timer', {})
+    if not units:
+        return None
+
+    def timestamp(value):
+        if not re.fullmatch(r'@[0-9]{1,11}', value or ''):
+            return None
+        try:
+            return datetime.fromtimestamp(int(value[1:])).astimezone().isoformat()
+        except (OverflowError, OSError, ValueError):
+            return None
+
+    def metric(name):
+        raw = service.get(name, '')
+        return int(raw) if re.fullmatch('[0-9]{1,19}', raw) else None
+
+    running = (service.get('ActiveState') in ('activating', 'active')
+               and service.get('SubState') in ('start', 'running') and bool(metric('MainPID')))
+    state = 'running' if running else {'inactive': 'idle', 'failed': 'failed',
+             'deactivating': 'stopping'}.get(service.get('ActiveState'), 'unknown')
+    timer_state = timer.get('ActiveState')
+    return dict(state=state, timer=timer_state if timer_state in ('active', 'inactive', 'failed') else 'unknown',
+                next_due=timestamp(timer.get('NextElapseUSecRealtime')) if timer_state == 'active' else None,
+                started=timestamp(service.get('ExecMainStartTimestamp')) if running else None,
+                memory_bytes=metric('MemoryCurrent') if running else None,
+                cpu_nsec=metric('CPUUsageNSec') if running else None)
+
+
+def pilot_status(store):
+    from .system_snapshot import command
+    summary = pilot(store)
+    if store.directory == Path.home() / '.local/state/koios-sentinel':
+        summary['service'] = daily_service(command)
+    return summary

@@ -843,3 +843,12 @@ additional dashboard API test passed separately. Linux bundle and Windows
 ZIP fixture checks passed. The installed desktop passed seven targeted
 checks after the dashboard and maintenance files were updated individually
 during an active daily scan.
+
+### Live daily service status
+
+The default Linux pilot now distinguishes a running daily service from
+missing reports. The installed CLI displayed the 1 January run with CPU
+and memory readings while the usable count remained one. The desktop was
+updated individually during that run and the scanner retained its PID.
+The full suite passed 240 Python and 37 browser tests. Alternate state
+directories omit live service readings.

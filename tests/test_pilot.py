@@ -102,3 +102,36 @@ class PilotTests(unittest.TestCase):
                 with store.connect() as db:
                     policy._audit(db, 'isolated_manager_catch_up', details=result | change)
                 self.assertIsNone(pilot(store)['catch_up_verification'])
+
+
+class LiveServiceTests(unittest.TestCase):
+    def test_running_oneshot_never_exposes_pid_or_untrusted_fields(self):
+        from koios_sentinel.pilot import daily_service
+        data = ('Id=koios-sentinel.service\nLoadState=loaded\nActiveState=activating\nSubState=start\n'
+                'MainPID=123456\nMemoryCurrent=1048576\nCPUUsageNSec=3000000000\n'
+                'ExecMainStartTimestamp=@1798790710\nDescription=private\n\n'
+                'Id=koios-sentinel.timer\nLoadState=loaded\nActiveState=active\nNextElapseUSecRealtime=\n')
+        def run(argv, timeout):
+            self.assertIn('--user', argv)
+            return dict(ok=True, text=data)
+        current = daily_service(run)
+        self.assertEqual(current['state'], 'running')
+        self.assertEqual(current['memory_bytes'], 1048576)
+        self.assertEqual(current['cpu_nsec'], 3000000000)
+        self.assertNotIn('private', json.dumps(current))
+        self.assertNotIn('123456', json.dumps(current))
+        self.assertIsNone(current['next_due'])
+        data = data.replace('activating', 'inactive').replace('MainPID=123456','MainPID=0').replace(
+            'NextElapseUSecRealtime=', 'NextElapseUSecRealtime=@1798790710')
+        current = daily_service(run)
+        self.assertEqual(current['state'], 'idle')
+        self.assertTrue(current['next_due'])
+        self.assertIsNone(current['memory_bytes'])
+        self.assertIsNone(current['started'])
+
+    def test_unavailable_manager_and_isolated_store(self):
+        from koios_sentinel.pilot import daily_service, pilot_status
+        self.assertIsNone(daily_service(lambda *args, **kwargs: dict(ok=False)))
+        with tempfile.TemporaryDirectory() as tmp, patch('koios_sentinel.pilot.daily_service') as probe:
+            self.assertNotIn('service', pilot_status(Store(tmp)))
+            probe.assert_not_called()

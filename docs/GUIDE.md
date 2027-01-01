@@ -50,6 +50,14 @@ coverage gaps separately. Retries stay with the starting day. Service CPU and
 peak memory are cumulative for the invocation. Missing dates can predate
 installation. The count never switches on automatic changes.
 
+For the default Linux state directory, the pilot also reads the current
+user service and timer from systemd. While a daily scan runs, it shows the
+start time, cumulative CPU time and current memory when available. The
+dashboard refreshes about every 30 seconds. Systemd may only schedule the
+next activation after the current run ends. Running status alone never
+counts toward the seven days. Alternate state directories omit host
+service readings.
+
 The service's default state directory is fixed to match its writable sandbox path. The timer uses `Persistent=true`: when the user systemd manager starts again, one missed activation is caught up, with up to 15 minutes of random delay. This does not replay every missed day. User services normally start at login; boot-time operation without login requires a separately configured user manager. The timer does not prove the seven-day pilot has passed.
 
 ```sh

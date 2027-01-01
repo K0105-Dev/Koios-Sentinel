@@ -661,3 +661,21 @@ test('weekly package plan queues only the selected simulation', async ({page}) =
   await plan.getByRole('button',{name:'Queue for review'}).click();
   await expect(plan).toContainText('Queued for review');
 });
+
+test('running daily service does not count as a usable report', async ({page}) => {
+  await page.route('**/api/jobs',async route=>{
+    const response=await route.fetch();
+    const jobs=await response.json();
+    const day=jobs.pilot.without_usable_scan[0];
+    jobs.pilot.service={state:'running',timer:'active',started:day+'T23:55:00-08:00',
+      cpu_nsec:3200000000,memory_bytes:1048576};
+    await route.fulfill({response,json:jobs});
+  });
+  await page.goto('/#token=fixture-session');
+  await page.getByRole('button',{name:'Daily pilot'}).click();
+  const panel=page.getByRole('region',{name:'Daily pilot evidence'});
+  await expect(panel).toContainText('1 of 7 days with a usable scan');
+  await expect(panel).toContainText('Scan in progress');
+  await expect(panel.getByRole('region',{name:'Daily service'})).toContainText('CPU time 3.2s');
+  await expect(panel.getByText(/No daily report/)).toHaveCount(5);
+});

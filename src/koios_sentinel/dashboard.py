@@ -126,10 +126,10 @@ class Handler(BaseHTTPRequestHandler):
                 self.send_body(200 if report else 404, report or {'error': 'Report not found'})
             elif path == '/api/jobs':
                 if self.server.jobs:
-                    from .pilot import pilot
+                    from .pilot import pilot_status
                     from .watchdog import watcher_status
                     from .maintenance import latest_plan
-                    self.send_body(200, {**self.server.jobs.status(), 'pilot': pilot(store),
+                    self.send_body(200, {**self.server.jobs.status(), 'pilot': pilot_status(store),
                                          'weekly_plan': latest_plan(store), 'integrity_watchers': watcher_status(store)})
                 else:
                     self.send_body(200, {'jobs': [], 'runs': []})

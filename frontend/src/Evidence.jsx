@@ -119,11 +119,23 @@ function assessmentSummary({possible_false_alarms: alarms, concerns, unreviewed}
 
 export function Pilot({pilot, inspect}) {
   const days = Object.entries(pilot.days).reverse();
+  const service = pilot.service;
+  const runningDay = service?.state === 'running' ? service.started?.slice(0,10) : null;
   return <section className="panel" aria-label="Daily pilot evidence">
     <div className="panel-heading"><h2>{pilot.observed_days} of 7 days with a usable scan</h2></div>
     <p>Only daily service runs count. A partial scan counts if the final attempt checked files and was not deferred.
       Retries stay with the day the run began.</p>
     <p>These results do not enable automatic changes.</p>
+    {service === null && <p>Daily service status unavailable.</p>}
+    {service && <section className="notice" aria-label="Daily service">
+      <h3>Daily service · {service.state}</h3>
+      {service.state === 'running' && <>
+        <p>{service.started ? 'Started ' + new Date(service.started).toLocaleString() + '. ' : ''}
+          Coverage will be assessed when a report is saved.</p>
+        <p>CPU time {service.cpu_nsec == null ? 'unknown' : (service.cpu_nsec/1e9).toFixed(1)+'s'} · Current memory {bytes(service.memory_bytes)}</p>
+      </>}
+      <p>Timer · {service.timer}{service.next_due && ' · Next activation ' + new Date(service.next_due).toLocaleString()}</p>
+    </section>}
     <section aria-label="Missed-run catch-up">
       <h3>Missed-run catch-up</h3>
       {pilot.catch_up_verification ? <>
@@ -153,7 +165,8 @@ export function Pilot({pilot, inspect}) {
       <small>Counts include each detection across all attempts. Open a scan to label its findings.</small>
     </section>}
     {days.map(([day, runs]) => <section className="pilot-day" key={day} aria-label={day}>
-      <h3><time dateTime={day}>{day}</time> · {!runs.length ? 'No daily report' :
+      <h3><time dateTime={day}>{day}</time> · {runningDay === day && pilot.without_usable_scan.includes(day) ? 'Scan in progress' :
+        !runs.length ? 'No daily report' :
         pilot.without_usable_scan.includes(day) ? 'No usable scan' : 'Observed'}</h3>
       {runs.map((attempts, index) => <div key={attempts[0].id}>
         {attempts.map((a,i) => <div className="pilot-attempt" key={a.id}>

@@ -13,7 +13,7 @@ import time
 from .alerts import Alerts
 from .integrity import Integrity
 from .jobs import Jobs
-from .pilot import annotate, daily_context, pilot
+from .pilot import annotate, daily_context, pilot_status
 from .policy import Action, Policy
 from .review import ReviewError, ReviewQueue
 from .scanner import scan
@@ -274,7 +274,7 @@ def main(argv=None):
             print(json.dumps(result, indent=2))
             return 0 if result['state'] == 'passed' else 2
         if args.command == 'pilot':
-            print(json.dumps(pilot(store), indent=2))
+            print(json.dumps(pilot_status(store), indent=2))
             return 0
         if args.command == 'jobs':
             scheduler = Jobs(store)
