@@ -793,3 +793,12 @@ state, the installed CLI correctly returned 1 for the unchanged acl and
 libacl1 versions and recorded both results. No host packages changed.
 All 228 Python tests and the Linux bundle lifecycle passed. Version checks
 do not verify application health or authorize installation.
+
+### Dashboard package verification
+
+The Linux activity log lists approved APT simulations in pages of ten and
+checks the selected fingerprint against the stored decision before verifying
+versions. The result shows package configuration gaps and reboot evidence.
+All 229 Python tests, 34 browser tests and Linux bundle checks passed. The
+installed dashboard API passed its authentication, pause, stale fingerprint
+and read-only verification test. The browser test used a partial-match fixture.

@@ -88,6 +88,41 @@ class DashboardTests(unittest.TestCase):
             self.store.set_setting('emergency_stop', True)
             self.assertIn(b'Emergency stop', post()[1])
 
+    def test_reviewed_update_verification(self):
+        from unittest.mock import patch
+        from koios_sentinel.updates import apt_preview
+        policy = self.server.policy
+        lines = ['app\t1\tinstall ok installed', '  Installed: 1\n  Candidate: 2', '',
+                 '1 upgraded, 0 newly installed, 0 to remove and 0 not upgraded.\nInst app [1] (2 stable [amd64])\nConf app (2 stable [amd64])', 'app\t1\tamd64']
+        action = apt_preview('app', lambda argv: dict(ok=True, text=lines.pop(0)))
+        request = policy.request(action)
+        url = '/api/reviewed-updates?page=1'
+        self.assertEqual(self.request(url, auth=False)[0], 401)
+        self.assertEqual(self.request('/api/reviewed-updates?page=0')[0], 400)
+        self.assertEqual(json.loads(self.request(url)[1])['total'], 0)
+        def post(auth=True, **extra):
+            body = dict(request_id=request['id'], fingerprint=request['fingerprint'])
+            body.update(extra)
+            return self.request('/api/update-verify', auth=auth, method='POST',
+                headers={'Content-Type':'application/json'}, data=json.dumps(body).encode())[0]
+        self.assertEqual(post(), 400)
+        with patch('koios_sentinel.updates.apt_preview', return_value=action):
+            policy.decide(request['id'], request['fingerprint'], True)
+        item, = json.loads(self.request(url)[1])['items']
+        self.assertEqual(item['target'], 'app')
+        self.assertIsNone(item['last_check'])
+        self.assertEqual(post(False), 401)
+        self.assertEqual(post(install=True), 400)
+        self.assertEqual(post(fingerprint='changed'), 400)
+        with self.server.preview_lock:
+            self.assertEqual(post(), 409)
+        policy.control('maintenance_mode', True)
+        self.assertEqual(post(), 400)
+        policy.control('maintenance_mode', False)
+        with patch('koios_sentinel.updates.installed_versions', return_value=[dict(state='prior_version')]):
+            self.assertEqual(post(), 200)
+        self.assertTrue(json.loads(self.request(url)[1])['items'][0]['last_check'])
+
     def test_offer_preview(self):
         from unittest.mock import patch
         from koios_sentinel.inventory import collect

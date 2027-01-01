@@ -478,8 +478,12 @@ The decision records review only. No install, rollback or authentication runs.
 
 ### Verify installed versions after a reviewed update
 
-Use `koios-sentinel update-verify REQUEST_ID` with the ID of an approved
-APT simulation. Run it after installing through your system updater or
+On Linux, open **Activity log → Reviewed updates** and select **Verify
+installed versions** for the plan you reviewed. Expand **Review fingerprint**
+to distinguish plans for the same package. This section appears when
+approved APT simulations are available. Emergency stop and maintenance
+pause checks. The CLI equivalent is `koios-sentinel update-verify REQUEST_ID`
+with the ID of an approved APT simulation. Run it after installing through your system updater or
 to check what remains pending. It takes one read-only dpkg snapshot and
 compares every reviewed package and dependency by name, architecture,
 version and configuration status. No installation or rollback is attempted.

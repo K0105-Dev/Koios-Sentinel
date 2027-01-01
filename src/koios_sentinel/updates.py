@@ -266,3 +266,26 @@ def verify_update(policy, request_id, runner=command, marker=Path('/run/reboot-r
             raise ValueError('Verification interrupted or review changed')
         policy._audit(db, 'update_versions_checked', request_id, result)
     return result
+
+
+def reviewed_updates(store, page):
+    """List retained APT decisions independently of the rolling activity feed."""
+    if page < 1:
+        raise ValueError('Invalid review page')
+    where = """state='approved' AND json_extract(action,'$.operation')='install_update'
+        AND json_extract(action,'$.parameters.adapter')='apt_simulation'"""
+    with store.connect() as db:
+        db.execute('BEGIN')
+        total = db.execute(f'SELECT count(*) FROM action_requests WHERE {where}').fetchone()[0]
+        pages = max(1, (total + 9) // 10)
+        page = min(page, pages)
+        rows = db.execute(f"""SELECT id, decided_at, json_extract(action,'$.target'),
+            json_array_length(action,'$.parameters.changes'), fingerprint,
+            (SELECT time FROM audit WHERE request_id=action_requests.id AND event='update_versions_checked'
+             ORDER BY sequence DESC LIMIT 1)
+            FROM action_requests WHERE {where} ORDER BY decided_at DESC, id LIMIT 10 OFFSET ?""",
+            ((page - 1) * 10,)).fetchall()
+    return dict(page=page, pages=pages, total=total, items=[
+        dict(id=identifier, reviewed=reviewed, target=target, count=count,
+             fingerprint=fingerprint, last_check=checked)
+        for identifier, reviewed, target, count, fingerprint, checked in rows])

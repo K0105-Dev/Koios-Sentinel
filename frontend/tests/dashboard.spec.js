@@ -589,3 +589,25 @@ test('firewall evidence separates reported application from blocked destinations
   await expect(panel).toContainText('Some blocks have no verified');
   await expect(panel.getByRole('button')).toHaveCount(0);
 });
+
+test('reviewed plans verify the selected fingerprint and show incomplete configuration', async ({page}) => {
+  const item = {id:'plan', target:'editor', count:2, fingerprint:'exact', reviewed:'2026-12-31T12:00:00Z'};
+  await page.route('**/api/status',async route=>{
+    const response=await route.fetch();
+    await route.fulfill({response,json:{...await response.json(),maintenance_mode:false,emergency_stop:false}});
+  });
+  await page.route('**/api/reviewed-updates?page=*',route=>route.fulfill({json:{
+    total:1,items:[item],pages:1,page:1}}));
+  await page.route('**/api/update-verify',route=>{
+    expect(route.request().postDataJSON()).toEqual({request_id:'plan',fingerprint:'exact'});
+    return route.fulfill({json:{request_id:'plan',fingerprint:'exact',matched:1,total:2,restart:'requested',
+      checks:['matched','needs_attention'].map((state,i)=>({package:'app'+i,architecture:'amd64',expected:'2',observed:'2',state}))}});
+  });
+  await page.goto('/#token=fixture-session');
+  await page.getByRole('button',{name:'Activity log'}).click();
+  const panel=page.getByRole('region',{name:'Reviewed updates'});
+  await panel.getByText('Verify installed versions').click();
+  await expect(panel).toContainText('1 of 2 packages match');
+  await expect(panel).toContainText('needs attention');
+  await expect(panel).toContainText('System restart requested');
+});

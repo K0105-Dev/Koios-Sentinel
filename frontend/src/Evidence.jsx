@@ -5,7 +5,7 @@ const states = {
   update_unknown: 'Update status unknown', no_cached_offer: 'No cached offer'
 };
 
-function Records({title, columns, rows}) {
+export function Records({title, columns, rows}) {
   const [page, setPage] = useState(0);
   const start = page * 25;
   return <section className="records" aria-label={title}>

@@ -150,12 +150,15 @@ class Handler(BaseHTTPRequestHandler):
                 self.send_body(200, page)
             elif path == '/api/reviews':
                 self.send_body(200, self.server.reviews.items())
-            elif path == '/api/requests' and self.server.defender_state is None:
+            elif path in ('/api/requests', '/api/reviewed-updates') and self.server.defender_state is None:
+                from .updates import reviewed_updates
                 try:
                     query = dict(parse_qsl(urlsplit(self.path).query, strict_parsing=True, max_num_fields=1))
                     if set(query) - {'page'}:
                         raise ValueError
-                    result = self.server.policy.open_requests(int(query.get('page', '1')))
+                    number = int(query.get('page', '1'))
+                    result = (reviewed_updates(self.server.store, number) if path == '/api/reviewed-updates'
+                              else self.server.policy.open_requests(number))
                 except ValueError:
                     self.send_body(400, {'error': 'Invalid request page'})
                     return
@@ -177,7 +180,7 @@ class Handler(BaseHTTPRequestHandler):
             return
         path = unquote(urlsplit(self.path).path)
         diagnose = path in ('/api/diagnose', '/api/recheck', '/api/incident-outcome') and self.server.defender_state is None
-        preview = path in ('/api/update-preview', '/api/definition-preview') and self.server.defender_state is None
+        preview = path in ('/api/update-preview', '/api/definition-preview', '/api/update-verify') and self.server.defender_state is None
         control = path == '/api/defender-control' and self.server.defender_state is not None
         linux_control = path == '/api/observation-control' and self.server.defender_state is None
         device = path in ('/api/devices/export', '/api/devices/import', '/api/devices/forget')
@@ -263,17 +266,22 @@ class Handler(BaseHTTPRequestHandler):
                     self.send_body(200, {'emergency_stop': stopping})
                 return
             if preview:
-                from .updates import inventory_preview, inventory_definition_preview
+                from .updates import inventory_preview, inventory_definition_preview, verify_update
                 definitions = path == '/api/definition-preview'
-                expected = {'report_id'} if definitions else {'report_id', 'package'}
+                verify = path == '/api/update-verify'
+                expected = {'request_id', 'fingerprint'} if verify else {'report_id'} if definitions else {'report_id', 'package'}
                 if not isinstance(body, dict) or set(body) != expected or not all(
                         isinstance(v, str) and 0 < len(v) <= 256 for v in body.values()):
-                    raise ValueError('Choose an inventory report to review')
+                    raise ValueError('Choose a reviewed update' if verify else 'Choose an inventory report to review')
                 if not self.server.preview_lock.acquire(blocking=False):
                     self.send_body(409, {'error': 'Another preview is running.'})
                     return
                 try:
-                    if definitions:
+                    if verify:
+                        if self.server.policy.get(body['request_id'])['fingerprint'] != body['fingerprint']:
+                            raise ValueError('Review changed. Refresh before checking versions.')
+                        result = verify_update(self.server.policy, body['request_id'])
+                    elif definitions:
                         result = inventory_definition_preview(self.server.policy, body['report_id'])
                     else:
                         result = inventory_preview(self.server.policy, body['report_id'], body['package'])
