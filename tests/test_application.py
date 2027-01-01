@@ -80,7 +80,9 @@ class ApplicationTests(unittest.TestCase):
         self.assertEqual(self.store.reports(), [])
 
     def test_invalid_mapping_prevents_launch(self):
-        for options in [('--timeout-code', '256'), ('--connection-code', '1', '--timeout-code', '1')]:
+        for options in [('--discovery-code', '1'),
+                        ('--discovery-code', '1', '--dependency', 'office', '--connection-code', '1'),
+                        ('--timeout-code', '256'), ('--connection-code', '1', '--timeout-code', '1')]:
             run = self.launch("print('ran')", *options)
             self.assertEqual(run.returncode, 2)
             self.assertEqual(run.stdout, '')

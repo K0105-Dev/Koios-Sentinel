@@ -255,7 +255,7 @@ class Incidents:
                     current=dict(step=current[0], result=current[1], recorded=current[2]) if current else None,
                     prior=[dict(step=step, worked=worked, total=count) for step, worked, count in prior])
 
-    def record(self, app, kind, dependency=None, source_id=None, service_fields=None, *, exit_status=None):
+    def record(self, app, kind, dependency=None, source_id=None, service_fields=None, *, exit_status=None, allow_refresh=False):
         if kind not in KINDS or not app or any(not isinstance(v, str) or not v.isprintable()
                 or not v.strip() or len(v) > 256 for v in (app, dependency) if v is not None):
             raise ValueError('Invalid incident type, application or dependency')
@@ -266,16 +266,18 @@ class Incidents:
                 if db.execute('SELECT 1 FROM incident_events WHERE source_id=?', (source_id,)).fetchone():
                     return None
         facts = dict(self.probe())
-        if kind in NETWORK and app != 'Printing':
+        if kind in NETWORK and exit_status is not None:
+            facts['mapped_network_exit'] = True
+        if kind in NETWORK and (app != 'Printing' or exit_status is not None):
             facts.update(peer_evidence(dependency))
-        if app == 'Printing' and kind == 'discovery':
+        elif app == 'Printing' and kind == 'discovery':
             facts['print_queue'] = queue_status(dependency)
         if kind == 'failed_service' and service_fields is not None:
             facts['service_state'] = 'failed' if 'journal_time' not in service_fields else 'failed_at_event'
             if 'journal_time' in service_fields:
                 facts['failure_time'] = service_fields['journal_time']
             facts.update(service_evidence(service_fields))
-        if kind in ('unexpected_exit', 'connection', 'timeout') and exit_status is not None:
+        if (kind == 'unexpected_exit' or kind in NETWORK) and exit_status is not None:
             if exit_status < 0:
                 facts['main_signal'] = -exit_status
             else:
@@ -307,7 +309,7 @@ class Incidents:
             self.store.insert_report(db, report)
             db.execute('INSERT INTO incident_events VALUES (?,?,?,?,?,?)',
                        (report['id'], incident, grouping, now, app, source_id))
-        if kind == 'discovery':
+        if kind == 'discovery' and (exit_status is None or allow_refresh):
             from .discovery import refresh
             refresh(self.store, report)
         self.store.prune()
@@ -320,6 +322,8 @@ class Incidents:
         report['coverage'].update(discovered=len(facts), checked=sum(v is not None for v in facts.values()))
         report['skipped'] = [dict(path=k, reason='Evidence unavailable') for k,v in facts.items() if v is None]
         report['limitations'] = ['A configured resolver or route does not establish reachability. These readings exclude any separate owner-enabled discovery lookup. No crash dump was collected.']
+        if facts.get('mapped_network_exit'):
+            report['limitations'].append('The symptom comes from a configured exit code. Other failures may return the same code. The dependency is a peer label, not a local queue name.')
         if 'failure_time' in facts:
             report['limitations'].append('The journal recorded an earlier failure. The service may have recovered. Other readings reflect diagnostic time.')
         if 'hosts_addresses' in facts:
@@ -339,9 +343,11 @@ class Incidents:
             raise ValueError('Choose a local incident report')
         app = previous['application']
         facts = dict(self.probe())
-        if previous['symptom'] in NETWORK and app != 'Printing':
+        if previous['evidence'].get('mapped_network_exit'):
+            facts['mapped_network_exit'] = True
+        if previous['symptom'] in NETWORK and (app != 'Printing' or facts.get('mapped_network_exit')):
             facts.update(peer_evidence(previous['dependency'], runner))
-        if app == 'Printing' and previous['symptom'] == 'discovery':
+        elif app == 'Printing' and previous['symptom'] == 'discovery':
             facts['print_queue'] = queue_status(previous['dependency'])
         if previous['symptom'] == 'failed_service' and re.fullmatch(
                 r'[a-zA-Z0-9][a-zA-Z0-9_.@:-]{0,240}\.service', app):

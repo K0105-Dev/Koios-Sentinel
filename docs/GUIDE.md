@@ -643,6 +643,14 @@ the process or retry the operation. Use the same dependency label for
 related applications to help group incidents. These mappings do not
 prove a network outage.
 
+Use `--discovery-code` with `--dependency` for a dedicated device discovery
+command. Koios interprets that dependency as a remote peer even for the
+label **Printing**. A generic failure code alone cannot identify a DNS or
+discovery problem. Check the original tool output before drawing conclusions.
+The isolated test `.venv/bin/python tests/native_discovery_acceptance.py`
+uses Bubblewrap, lpstat and smbclient with a missing name and no external
+network access. It submits no print jobs and mounts no shares.
+
 ## Linux service failure evidence
 
 The failed-services poll checks up to 100 failed user services. It records
@@ -856,8 +864,11 @@ koios-sentinel discovery-refresh disable
 
 While enabled, a new **File sharing** or **Other device** discovery
 diagnosis for that exact alias invokes Avahi. A different name replaces
-the previous authorization when enabled. Printing, other aliases and
-**Retry diagnostics** never trigger this lookup. Emergency stop and
+the previous authorization when enabled. Local queue checks, other aliases
+and **Retry diagnostics** never trigger this lookup. For a watched program,
+a mapped discovery failure can trigger the approved lookup only when you
+also pass `--allow-discovery-refresh` before the label **Printing**,
+**File sharing** or **Other device**. This flag grants no ongoing access. Emergency stop and
 maintenance prevent new attempts. An in-flight lookup can finish.
 
 Koios allows one lookup sequence per incident and hostname. Each attempt

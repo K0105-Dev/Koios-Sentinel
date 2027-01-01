@@ -30,6 +30,18 @@ class DiscoveryTests(unittest.TestCase):
     def event(self):
         return self.inc.record('File sharing', 'discovery', 'desk.local')
 
+    def test_remote_printing_and_sharing_share_one_lookup_but_queue_does_not(self):
+        self.enable()
+        with patch('koios_sentinel.incidents.queue_status', return_value='no_configured_queues'):
+            self.inc.record('Printing', 'discovery', 'desk.local')
+        self.inc.record('File sharing', 'discovery', 'desk.local', exit_status=1)
+        self.runner.assert_not_called()
+        printing = self.inc.record('Printing', 'discovery', 'desk.local', exit_status=1, allow_refresh=True)
+        sharing = self.inc.record('File sharing', 'discovery', 'desk.local', exit_status=1, allow_refresh=True)
+        self.assertEqual(printing['incident_id'], sharing['incident_id'])
+        self.runner.assert_called_once()
+        self.assertEqual(self.run_state(), ('resolved', 1))
+
     def test_disabled_before_pilot_and_exact_scope(self):
         with self.assertRaises(ValueError):
             configure(self.store, 'desk.local')

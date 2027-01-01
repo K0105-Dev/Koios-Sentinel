@@ -60,7 +60,9 @@ def lookup(host, runner):
 
 def refresh(store, report, runner=None):
     runner = runner or command
-    if report['symptom'] != 'discovery' or report['application'] not in ('File sharing', 'Other device'):
+    remote_printing = report['application'] == 'Printing' and report['evidence'].get('mapped_network_exit')
+    if report['symptom'] != 'discovery' or not (
+            remote_printing or report['application'] in ('File sharing', 'Other device')):
         return
     grant = store.setting('discovery_refresh')
     if not grant or grant['host'] != report['dependency']:

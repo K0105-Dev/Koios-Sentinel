@@ -49,6 +49,8 @@ def notification_text(report, kind, device_alias='This device'):
         if 'main_exit_status' in report.get('evidence', {}):
             if report.get('symptom') == 'timeout':
                 body += '\nRepeated application timeouts within ten minutes.'
+            elif report.get('symptom') == 'discovery':
+                body += '\nAn application returned a code mapped to device discovery failure.'
             elif report.get('symptom') == 'connection':
                 body += '\nAn application reported a connection failure.'
         if report.get('symptom') == 'unexpected_exit':

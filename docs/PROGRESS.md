@@ -732,3 +732,14 @@ and installed wheel using curl under two labels, two real timeouts and
 one refused connection. Two reports shared one incident and one alert.
 This leaves native printing and file-sharing client validation open.
 All 217 Python tests and Linux bundle lifecycle checks passed.
+
+### Native discovery failure checks
+
+The checkout and installed Linux wheel passed the isolated CUPS lpstat
+and Samba smbclient test. Both clients failed against the same missing
+name, producing two diagnostic reports and one alert. No print jobs,
+mounts or recovery operations ran. The watched client exit code mapping
+is explicit. A generic failure code cannot prove the cause.
+All 218 Python tests, loopback checks and Linux bundle checks passed.
+One approved lookup across printing and file sharing was verified with a
+simulated resolver. Physical device recovery remains unverified.
