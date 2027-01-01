@@ -984,3 +984,19 @@ The outage, paired and single-guest runs all passed, including offline
 ClamAV scanning. All 17 Wazuh unit tests passed. This test kept both
 guests running. Recovery across an agent restart and prolonged outages
 remains unverified.
+
+### Weekly scan resource and power tests
+
+A temporary systemd job ran on physical AC using the installed worker,
+20% CPU quota and a 3 GiB memory limit. It checked all 2,342 regular files
+in the system zoneinfo, common licenses and hicolor icon directories.
+It reported incomplete coverage for 414 excluded symlinks, zero errors and
+zero findings. The job took 5 minutes 11 seconds and peaked at 1,000 MiB.
+Another activation returned not_due. The previous 1 GiB weekly limit left
+little headroom, and both daily pilot peaks exceeded it.
+
+The revised worker streams file-list writes. All 256 Python tests and Linux
+bundle checks passed. A fresh wheel install passed the real ClamAV cancellation
+test using an isolated battery reading followed by physical AC. The desktop
+installation was updated. The optional weekly scheduler remains unconfigured.
+Physical unplugging and a whole-root scan remain unverified.

@@ -393,6 +393,20 @@ results. Mount evidence is checked repeatedly, but the filesystem is not a
 frozen snapshot. Interrupted read-only scans restart from the configured scope;
 they do not claim to resume at an exact file offset.
 
+The weekly service template caps CPU at 20% of one core and memory at
+3 GiB. The memory cap covers the worker, ClamAV and temporary file data.
+It reserves no memory. Large scopes can still reach the cap. Koios writes
+the scanner file list incrementally and checks for cancellation every
+1,024 paths. If cancelled before ClamAV starts, the report lists the
+untouched scopes and the number of files discovered so far.
+
+To test cancellation on an AC-powered Linux system with Bubblewrap and
+local ClamAV definitions, run `.venv/bin/python tests/weekly_power_acceptance.py`.
+The test uses a disposable one-file job, waits for the ClamAV process,
+then changes a private power reading to battery. It checks that the job
+remains due and resumes once using the host’s real AC reading. It leaves
+the host scheduler, power settings and pilot database unchanged.
+
 After installing the application, the optional `koios-sentinel-jobs.service`
 and `.timer` templates recheck due work every 15 minutes with persistent catch-up
 and CPU/memory/I/O limits. They are not enabled automatically by configuration.

@@ -132,7 +132,15 @@ def scan(scopes, scanner='clamscan', timeout=3600, *, excluded_roots=(), stop_re
         if files:
             with tempfile.TemporaryDirectory(prefix='koios-scan-') as temp:
                 listing = Path(temp) / 'files'
-                listing.write_text(''.join(f'{path}\n' for path in files), encoding='utf-8')
+                # Broad scans can contain millions of paths. Keep the manifest
+                # on disk and keep checking power and owner controls as it grows.
+                with listing.open('w', encoding='utf-8') as paths:
+                    for index, path in enumerate(files):
+                        if stop_reason and index % 1024 == 0:
+                            reason = stop_reason()
+                            if reason:
+                                raise ScanDeferred(reason)
+                        paths.write(path + '\n')
                 with (Path(temp) / 'output').open('w+', encoding='utf-8', errors='replace') as output:
                     try:
                         report['exit_code'] = run_scanner(
@@ -162,7 +170,9 @@ def scan(scopes, scanner='clamscan', timeout=3600, *, excluded_roots=(), stop_re
     except ScanDeferred as exc:
         report['deferred_reason'] = str(exc)
         report['errors'].append('Scan deferred before scanning: ' + str(exc))
-        report['skipped'].extend({'path': p, 'reason': 'enumeration stopped; coverage unknown'} for p in scopes)
+        # Summarize untouched scopes without allocating a second record per file.
+        reason = 'scanner did not start' if files else 'enumeration stopped; coverage unknown'
+        report['skipped'].extend({'path': p, 'reason': reason} for p in scopes)
     except (OSError, subprocess.TimeoutExpired, RuntimeError) as exc:
         report['errors'].append(str(exc))
         skipped_paths = {item['path'] for item in report['skipped']}

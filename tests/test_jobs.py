@@ -264,6 +264,19 @@ else:
                 process.kill()
             process.communicate()
 
+    def test_power_loss_while_writing_file_list_prevents_scanner_launch(self):
+        files = [str(self.root / f'item-{i}') for i in range(2048)]
+        with patch('koios_sentinel.scanner.inventory', return_value=(files, [])), \
+             patch('koios_sentinel.scanner.run_scanner', return_value=0) as run:
+            checks = iter([None, None, 'battery'])
+            result = scan([str(self.root)], stop_reason=lambda: next(checks))
+        self.assertEqual(result['deferred_reason'], 'battery')
+        self.assertEqual(result['files_scanned'], 0)
+        self.assertEqual(result['files_discovered'], len(files))
+        self.assertEqual(result['skipped'], [{'path': str(self.root), 'reason': 'scanner did not start'}])
+        run.assert_called_once()
+        self.assertIn('--version', run.call_args.args[0])
+
     def test_excluded_roots_and_enumeration_cancellation(self):
         target = self.root / 'private-file'
         target.write_text('benign fixture')
