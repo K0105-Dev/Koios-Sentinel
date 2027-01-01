@@ -93,10 +93,10 @@ The owner requested an audible alarm when the entire project is finished and ver
 ## Required observation evidence (not yet completed)
 
 - [x] Installed the wheel from 9605605 in the user application venv and enabled the persistent daily user timer on 30 December 2026. Scope includes Downloads, /tmp and /var/tmp. The installed service and timer passed systemd verification. The first manual service activation was observed running on AC. Confirm its stored report separately. The next timer activation was scheduled for 31 December at 00:07 PST. Cloud review remained disabled.
-- [ ] Check the installed wheel against subsequent source changes before rollout. The user installation is independent of the editable checkout.
+- [x] Reinstalled the offline wheel after 8767f2e and compared all 37 packaged files byte for byte against the checkout. This restored the missing Defender importer. The desktop served the current dashboard after restart.
 - [ ] Collect seven genuine daily reports and review coverage/resource use.
 - [x] Verify a missed activation catches up after a real manager restart. Tested with isolated systemd user managers. Physical reboot and suspend remain unverified.
-- [ ] Verify notifications for findings and repeated scan failures.
+- [x] Verified findings and repeated scan failures through the durable queue and native notify-send on a private D-Bus. The first failure stayed silent, the urgent finding arrived before the failed retry, and both dismissals persisted. Live desktop presentation remains unverified.
 - [ ] Verify live Codex response and isolation boundaries, then offline-to-online review recovery through the real provider.
 - [ ] Validate live weekly AC-only broad scans, battery transitions and eligible-job deferral; implementation and isolated/real-small-scope checks are complete.
 

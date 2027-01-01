@@ -9,11 +9,14 @@ from pathlib import Path
 import sys
 import subprocess
 from threading import Thread
+from tempfile import TemporaryDirectory
 
 from gi.repository import Gio, GLib
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'src'))
-from koios_sentinel.alerts import DesktopNotifier
+from koios_sentinel.alerts import Alerts, DesktopNotifier
+from koios_sentinel.store import Store
+from koios_sentinel.scanner import scan
 from koios_sentinel.events import new_report, finish_report
 
 # Launch our own bus and verify it differs from the parent desktop connection.
@@ -39,6 +42,7 @@ reply = connection.call_sync('org.freedesktop.DBus', '/org/freedesktop/DBus', 'o
 assert reply.unpack()[0] == 1
 choices = deque(['details', 'snooze', 'dismiss', 'closed'])
 errors = []
+received = []
 
 def handle(conn, sender, path, interface, method, parameters, invocation):
     try:
@@ -50,6 +54,7 @@ def handle(conn, sender, path, interface, method, parameters, invocation):
             values = parameters.unpack()
             assert values[5] == ['details', 'View details', 'snooze', 'Remind me later', 'dismiss', 'Dismiss']
             assert '/private/customer' not in values[4]
+            received.append((values[4], values[6]['urgency']))
             choice = choices.popleft()
             invocation.return_value(GLib.Variant('(u)', (42,)))
             def respond():
@@ -76,8 +81,43 @@ try:
     notifier.timeout = 5
     for expected in ('details', 'snooze', 'dismiss', 'delivered'):
         assert notifier.show(report, 'urgent_finding') == expected
+    with TemporaryDirectory() as tmp:
+        root = Path(tmp)
+        store = Store(root / 'state')
+        alerts = Alerts(store)
+        target = root / 'private-customer'
+        target.write_text('fixture')
+        for attempt in (1, 2):
+            failed = scan([target], scanner=str(root / 'missing'))
+            assert failed['status'] == 'failed'
+            failed['attempt'] = attempt
+            store.save(failed)
+            assert len(alerts.items()) == attempt - 1
+
+        scanner = root / 'fixture-scanner'
+        scanner.write_text("""#!/bin/sh
+if [ "$1" = --version ]; then echo ClamAV; exit 0; fi
+for arg in "$@"; do
+    case "$arg" in --file-list=*) read -r file < "${arg#*=}" ;; esac
+done
+echo "$file: Fixture.Test FOUND"
+exit 1
+""")
+        scanner.chmod(0o700)
+        finding = scan([target], scanner=str(scanner))
+        assert finding['severity'] == 'urgent', finding
+        store.save(finding)
+        choices.extend(['dismiss', 'dismiss'])
+        for event, heading, urgency in ((finding, 'Urgent finding', 2),
+                                        (failed, 'Scan failed after retry', 1)):
+            assert Alerts(Store(root / 'state')).deliver_one(notifier)['state'] == 'dismissed', errors
+            body, level = received[-1]
+            assert heading in body and event['id'] in body and level == urgency
+            assert tmp not in body and target.name not in body and 'Fixture.Test' not in body
+        assert alerts.deliver_one(notifier) is None
+        assert len(received) == 6 and not choices
     assert not errors, errors
-    print('Native notification acceptance passed: details, snooze, dismiss and passive close; private bus only.')
+    print('Native notification acceptance passed: details, snooze, dismiss, passive close, urgent finding and failed retry; private bus only.')
 finally:
     loop.quit()
     thread.join(timeout=5)
