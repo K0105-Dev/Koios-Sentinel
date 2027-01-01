@@ -1,0 +1,37 @@
+#!/bin/sh
+# Guest PID 1 only. Never configure the machine running the test.
+[ "$$" = 1 ] && [ -f /koios-disposable-guest ] || exit 1
+/bin/busybox --install -s /bin
+export PATH=/bin
+mount -t devtmpfs devtmpfs /dev
+mount -t proc proc /proc
+mount -t sysfs sysfs /sys
+hostname manager
+ip link set lo up
+for d in dev proc sys; do mount --bind /$d /agent/$d; done
+echo "001 lab-agent any $(head -c32 /dev/urandom | od -An -tx1 | tr -d ' \n')" > /var/ossec/etc/client.keys
+cp /var/ossec/etc/client.keys /agent/var/ossec/etc/
+chown -R 0:500 /var/ossec /agent/var/ossec
+for d in /var/ossec /agent/var/ossec; do
+ chown -R 500:500 "$d/logs" "$d/queue" "$d/tmp" "$d/var" "$d/stats"
+ chmod -R g+rwX "$d/etc"
+done
+mkdir /agent/watched
+echo first >/agent/watched/fixture.txt
+echo benign >/agent/watched/marker.txt
+mkdir -p /var/ossec/backup/db
+chown -R 500:500 /var/ossec/backup
+for daemon in db analysisd remoted modulesd; do /var/ossec/bin/wazuh-$daemon; done
+sleep 2
+for daemon in agentd syscheckd; do chroot /agent /var/ossec/bin/wazuh-$daemon; done
+sleep 8
+alerts=/var/ossec/logs/alerts/alerts.json
+lines=$(wc -l < "$alerts")
+head -n "$lines" "$alerts"
+echo modified >> /agent/watched/fixture.txt
+sleep 8
+tail -n "+$((lines+1))" "$alerts"
+echo "LAB_FILE $(base64 /agent/watched/fixture.txt)"
+cat /var/ossec/logs/ossec.log
+cat /agent/var/ossec/logs/ossec.log
+poweroff -f

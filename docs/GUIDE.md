@@ -258,7 +258,9 @@ koios-sentinel report REPORT_ID
 koios-sentinel report REPORT_ID --redacted
 ```
 
-Use the same source alias across log rotation to deduplicate identical alerts. The importer accepts the 4.x `rule`, `agent`, `syscheck` and `rootcheck` alert structure. It does not interpret Wazuh 5 ECS records as clean observations: unsupported records are coverage gaps. A manager connection, real-time transport, agent installation and live test-manager validation are still outstanding.
+Use the same source alias across log rotation to deduplicate identical alerts. The importer accepts the 4.x `rule`, `agent`, `syscheck` and `rootcheck` alert structure. It does not interpret Wazuh 5 ECS records as clean observations: unsupported records are coverage gaps. The [isolated manager test](#isolated-wazuh-manager-test) exercises a real
+4.x agent and manager. Production deployment still requires a readable local
+manager export.
 
 Imports are bounded to 10,000 lines, 1 MiB per line and 16 MiB total. Input must be a regular file. Malformed, duplicate-key and unsupported JSON records are reported as incomplete coverage. Hitting a size limit stops processing with an error; the remainder is not claimed checked. Completion describes processing this alert export, **not** a clean endpoint or a completed antivirus scan. Valid unrelated alert types are counted as ignored.
 
@@ -753,6 +755,33 @@ alert, and Dismiss acknowledges it. Closing the window or waiting 60 seconds
 keeps the alert visible in the dashboard. No popup action approves changes.
 If the window cannot open, the queue retries with backoff. Native Windows
 verification and Service Control Manager integration remain pending.
+
+## Isolated Wazuh manager test
+
+From a Linux amd64 checkout with Koios installed, run as an ordinary user.
+
+```sh
+.venv/bin/python tests/wazuh_vm/acceptance.py
+```
+
+This downloads about 624 MiB from the Wazuh package repository and checks
+both SHA-256 digests before extracting anything. For an offline run, pass
+`--packages DIRECTORY` containing `wazuh-manager_4.14.12-1_amd64.deb` and
+`wazuh-agent_4.14.12-1_amd64.deb`. Allow 4 GiB of temporary space and
+3 GiB of guest RAM. The test uses the running Debian-style kernel image
+in `/boot`, KVM, QEMU x86_64, BusyBox, cpio, dpkg-deb, curl, Bubblewrap
+and ClamAV with local definitions. Set `TMPDIR` to a private directory
+on a larger filesystem if needed.
+
+The test boots a disposable VM without a network adapter. The agent runs
+in a separate filesystem root and connects to the manager over loopback.
+A benign marker triggers a test-only Rootcheck rule. A file edit triggers
+real-time checksum monitoring. The manager sends two batches of JSON over
+the VM serial console. Koios checks the evidence hold, alert queue,
+redaction, hashes and replay handling in a temporary database. A separate
+network namespace isolates the antivirus scan of the edited file.
+The VM omits the indexer and dashboard. The test installs no Wazuh
+services on the host and does not count toward daily scan coverage.
 
 ## Continuous Wazuh 4.x alerts
 

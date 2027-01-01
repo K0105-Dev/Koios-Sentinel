@@ -103,7 +103,7 @@ The owner requested an audible alarm when the entire project is finished and ver
 ## Remaining implementation
 
 1. Extend the policy/audit foundation with adapter-verified facts, atomic single-use execution grants and crash reconciliation. No privileged executor until fresh OS authentication and interruption handling are validated.
-2. Wazuh live test-manager/agent integration, real-time forwarding and 5.x format support. Local integrity monitoring, 4.x export ingestion and evidence holds are implemented; live rootkit/file-change/offline-scanning acceptance remains outstanding.
+2. Verify ongoing Wazuh forwarding on separate endpoints and add 5.x format support. The isolated 4.x manager and agent test covers Rootcheck, real-time file changes and offline scanning.
 3. Add tray controls and validate live desktop session/notifications. Persistent interactive alert delivery and dashboard controls are implemented. The Codex review adapter, durable retry queue and validated responses are implemented; live-provider integration and unattended operation remain to be verified. No actual device reports have been uploaded.
 4. Complete software inventory, health and diagnostics; incident grouping across apps. Scoped monthly baseline comparison and missing-evidence reporting are implemented; broader backend coverage and live scheduled rollout remain outstanding.
 5. Preview/recovery workflow, maintenance mode, durable interrupted-action handling, watchdog; named routine operations remain disabled until explicit owner enablement after the pilot.
@@ -291,8 +291,8 @@ append, hold creation and redacted console output against a temporary feed.
 Fixture tests include partial writes, rotation, rapid regrowth, input limits,
 disk failure rollback and stop handling. The watcher checks the final 256
 committed bytes for rewrites. It cannot detect every in-place change or claim
-complete delivery across rotation. Live manager forwarding and endpoint
-acceptance remain outstanding.
+complete delivery across rotation. See the later isolated Wazuh test for
+manager and agent results.
 
 ## Subscription review acceptance
 
@@ -938,4 +938,20 @@ The installed CLI followed a disposable Wazuh 4.x fixture at one-second
 intervals. It preserved three distinct Rootcheck alerts, including one
 appended before unlink and one on the replacement. The replacement report
 marked rotation as incomplete. All 255 Python tests and Linux bundle checks
-passed. A live manager and agent remain unverified.
+passed. That rotation test used generated records.
+
+### Isolated Wazuh manager and agent
+
+The Wazuh 4.14.12-1 amd64 agent and manager packages matched the SHA-256
+values in the signed repository index. A disposable KVM guest isolated the
+agent in a separate filesystem root and used a fresh agent key on loopback.
+The real manager emitted rules 501, 510 and 550 for the agent connection,
+a harmless Rootcheck marker and a real-time file edit. Koios verified the
+hold and urgent alert, before and after hashes, redaction, checkpoint
+recovery and duplicate suppression. ClamAV checked the edited file in a
+network-disabled namespace with no gaps or detections.
+
+The guest used serial output in two batches. It had no Wazuh indexer,
+so indexer and keystore warnings were expected. No host agent, external
+endpoint, continuous remote forwarding or 5.x compatibility was tested.
+Run the [manager test](GUIDE.md#isolated-wazuh-manager-test) to reproduce.
