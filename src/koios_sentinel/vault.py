@@ -1,5 +1,5 @@
 """Linux owner-directed file moves. No automatic deletion or replay."""
-from contextlib import contextmanager
+from contextlib import ExitStack, contextmanager
 import ctypes
 import fcntl
 from dataclasses import replace
@@ -58,6 +58,23 @@ def verify_file(path, expected, digest):
             raise ValueError('File changed since review')
 
 
+def mount_id(fd):
+    """Linux renameat2 requires one mount even when st_dev matches."""
+    try:
+        for line in Path(f'/proc/self/fdinfo/{fd}').read_text().splitlines():
+            key, _, value = line.partition(':')
+            if key == 'mnt_id' and value.strip().isdecimal():
+                return int(value)
+    except (OSError, UnicodeError) as exc:
+        raise ValueError('Cannot verify the file move mount') from exc
+    raise ValueError('Cannot verify the file move mount')
+
+
+def require_same_mount(source, src_dir, dst_dir):
+    if len({mount_id(fd) for fd in (source, src_dir, dst_dir)}) != 1:
+        raise ValueError('File moves require the same mount, including bind mounts')
+
+
 def plan(store, report_id=None, finding=None, restore=None):
     with store.connect() as db:
         check_controls(db)
@@ -102,9 +119,16 @@ def plan(store, report_id=None, finding=None, restore=None):
             'Restore a flagged file without execute permissions', disruptive=True)
     if os.path.lexists(destination):
         raise ValueError('Destination occupied')
-    parent = destination.parent if destination.parent.exists() else root
-    if parent.stat().st_dev != target.stat().st_dev:
-        raise ValueError('Cross-filesystem moves are unsupported')
+    parent = destination.parent
+    if action.operation == 'quarantine' and not parent.exists():
+        parent = root
+    with ExitStack() as stack:
+        source = stack.enter_context(open_target(target))
+        src_dir = open_directory(target.parent)
+        stack.callback(os.close, src_dir)
+        dst_dir = open_directory(parent)
+        stack.callback(os.close, dst_dir)
+        require_same_mount(source.fileno(), src_dir, dst_dir)
     return action
 
 
@@ -141,6 +165,7 @@ def move(action):
                 raise ValueError('Unsafe quarantine directory')
             with open_target(source) as stream:
                 fd = stream.fileno()
+                require_same_mount(fd, src, dst)
                 expected = params['identity']
                 if (identity(os.fstat(fd)) != expected or
                         hashlib.sha256(stream.read(LIMIT+1)).hexdigest() != params['sha256'] or

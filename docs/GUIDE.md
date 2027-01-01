@@ -998,7 +998,11 @@ The pilot count can include incomplete scans. Review their gaps first.
    after independently investigating the detection.
 
 Quarantine first sets owner-read-only permissions, then moves the file
-into a private directory on the same filesystem. If interrupted before
+into a private directory on the same Linux mount. During planning and
+again before the move, Koios checks the mount IDs of the file and both
+parent directories using `/proc/self/fdinfo`. It refuses a cross-mount
+move even if the device numbers match. Unavailable mount information
+also prevents a move. If interrupted before
 the move, the file can remain read-only in Downloads. Run `vault list`
 and inspect `audit` for the verified source mode before deciding what to do.
 Koios never automatically restores execute permissions. Restoration requires the original path

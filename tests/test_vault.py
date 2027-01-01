@@ -37,6 +37,24 @@ class VaultTests(unittest.TestCase):
         self.assertEqual(self.policy.decide(*args, True)['state'], 'approved')
         return args
 
+    def test_mount_check_before_review_and_again_before_mode_change(self):
+        action = vault.plan(self.store, self.report, 1)
+        for ids in ([1, 1, 2], [2, 1, 1], [1, 2, 1]):
+            with patch.object(vault, 'mount_id', side_effect=ids):
+                with self.assertRaisesRegex(ValueError, 'same mount'):
+                    vault.plan(self.store, self.report, 1)
+            with patch.object(vault, 'mount_id', side_effect=ids):
+                with self.assertRaisesRegex(ValueError, 'same mount'):
+                    vault.move(action)
+            self.assertEqual(self.path.stat().st_mode & 0o777, 0o700)
+            self.assertFalse(Path(action.parameters['destination']).exists())
+
+    def test_missing_mount_evidence_fails_closed(self):
+        for raw in ('', 'mnt_id: invalid', 'pos: 12'):
+            with patch.object(Path, 'read_text', return_value=raw):
+                with self.assertRaisesRegex(ValueError, 'Cannot verify'):
+                    vault.mount_id(0)
+
     def test_revocation_before_and_after_worker_claim(self):
         args = self.approve()
         self.assertEqual(self.policy.open_requests()['items'][0]['id'], args[0])

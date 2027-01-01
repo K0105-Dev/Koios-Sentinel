@@ -1012,3 +1012,13 @@ full disk. Hard links and copies remain outside this mount check.
 
 All 257 Python tests, Linux bundle checks and packaged weekly power tests
 passed. The installed application was updated without enabling weekly jobs.
+
+### Vault mount checks
+
+The installed package refused moves across three same-device bind mounts
+covering the source directory, the file itself and the state directory.
+The test used synthetic evidence in a temporary store. It verified both
+revalidation and the move boundary, including unchanged content, original
+permissions and an empty destination. Run
+`.venv/bin/python tests/vault_mount_acceptance.py` with Bubblewrap.
+All 259 Python tests and Linux bundle checks passed.
