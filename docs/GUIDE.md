@@ -765,8 +765,12 @@ stable, unique source alias. The default polling interval is five seconds.
 The first poll starts at byte zero. Subsequent polls resume at the last
 committed offset. A partial final line waits for a newline. Oversized records
 are skipped through their next delimiter. Rotation or a changed checkpoint
-restarts reading at zero and records a coverage gap. Records written to an old
-file between polls may be missing. Reconcile archived exports using
+restarts reading at zero and records a coverage gap. While running, the
+watcher keeps the current file open across polls. After a rename or unlink,
+it reads complete alerts in bounded batches through the size seen at
+rotation, then switches to the replacement. A partial tail, later writes,
+copy-truncation or rotation while stopped may still lose records.
+Reconcile archived exports using
 `wazuh import` with the same alias. Duplicate detection lasts as long as the
 associated report is retained. A missing source generates one failed report
 per observed outage. Emergency stop suspends reads. The watcher keeps running

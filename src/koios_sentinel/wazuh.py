@@ -86,6 +86,18 @@ def read_position(stream, path, prior, report):
     return dict(path=str(path), identity=identity, offset=offset, discarding=discard)
 
 
+def open_feed(path):
+    fd = os.open(path, os.O_RDONLY | getattr(os, 'O_NOFOLLOW', 0) | getattr(os, 'O_NONBLOCK', 0))
+    stream = os.fdopen(fd, 'rb')
+    try:
+        if not stat.S_ISREG(os.fstat(fd).st_mode):
+            raise ValueError('Alert input must be a regular file')
+    except BaseException:
+        stream.close()
+        raise
+    return stream
+
+
 class Wazuh:
     def __init__(self, store):
         self.store = store
@@ -102,14 +114,48 @@ class Wazuh:
     def watch(self, path, source='local-manager', interval=5):
         if interval < 1:
             raise ValueError('Polling interval must be positive')
-        while True:
-            if not self.store.setting('emergency_stop', False):
-                report = self.ingest(path, source, incremental=True)
-                if report is not None:
-                    yield report
-            time.sleep(interval)
+        path = Path(path).expanduser().absolute()
+        stream = None
+        cutoff = None
+        try:
+            while True:
+                if self.store.setting('emergency_stop', False):
+                    if stream is not None:
+                        stream.close()
+                        stream = None
+                else:
+                    if stream is None:
+                        try:
+                            stream = open_feed(path)
+                            cutoff = None
+                        except (OSError, ValueError):
+                            # Let ingest record one outage and preserve the checkpoint.
+                            pass
+                    report = self.ingest(path, source, incremental=True, _stream=stream)
+                    if stream is not None:
+                        info = os.fstat(stream.fileno())
+                        try:
+                            rotated = not os.path.samestat(info, path.lstat())
+                        except OSError:
+                            rotated = True
+                        # Freeze the target so a writer still using the old file
+                        # cannot starve the replacement. Skip an incomplete tail.
+                        if rotated and cutoff is None:
+                            cutoff = info.st_size
+                        drained = cutoff is not None and (report is None or report.get('end_offset', 0) >= cutoff)
+                        if (report and report['errors']) or drained:
+                            stream.close()
+                            stream = None
+                            if report is None:
+                                continue
+                    if report is not None:
+                        yield report
+                time.sleep(interval)
+        finally:
+            if stream is not None:
+                stream.close()
 
-    def ingest(self, path, source='local-manager', *, incremental=False):
+    def ingest(self, path, source='local-manager', *, incremental=False, _stream=None):
         if not isinstance(source, str) or not 1 <= len(source) <= 200:
             raise ValueError('Use a nonempty source alias of at most 200 characters')
         path = Path(path).expanduser().absolute()
@@ -131,10 +177,9 @@ class Wazuh:
             if position.get('path', str(path)) != str(path):
                 raise ValueError('Use a distinct alias for each watched path')
         try:
-            fd = os.open(path, os.O_RDONLY | getattr(os, 'O_NOFOLLOW', 0) | getattr(os, 'O_NONBLOCK', 0))
-            with os.fdopen(fd, 'rb') as incoming:
-                if not stat.S_ISREG(os.fstat(incoming.fileno()).st_mode):
-                    raise ValueError('Alert input must be a regular file')
+            # A duplicate gives this batch its own buffer while the watcher
+            # retains the inode. read_position always seeks to the committed offset.
+            with (open_feed(path) if _stream is None else os.fdopen(os.dup(_stream.fileno()), 'rb')) as incoming:
                 if incremental:
                     position = read_position(incoming, path, position, report)
                     report['start_offset'] = position['offset']

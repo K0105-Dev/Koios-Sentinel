@@ -931,3 +931,11 @@ last local snapshot. All 227 previously offered packages retained their
 prior versions. Tests cover offline Snap revision changes and unavailable
 or ambiguous package records. No online checks or updates ran.
 All 253 Python tests, 39 Chromium tests and Linux bundle checks passed.
+
+### Wazuh feed rotation
+
+The installed CLI followed a disposable Wazuh 4.x fixture at one-second
+intervals. It preserved three distinct Rootcheck alerts, including one
+appended before unlink and one on the replacement. The replacement report
+marked rotation as incomplete. All 255 Python tests and Linux bundle checks
+passed. A live manager and agent remain unverified.

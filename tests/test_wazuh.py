@@ -146,6 +146,44 @@ class WazuhTests(unittest.TestCase):
         self.assertEqual(second['duplicate_count'], 0)
         self.assertEqual(len(self.store.reports()), 2)
 
+    def test_live_rotation_drains_unlinked_batches_and_holds_evidence(self):
+        self.write(alert('syscheck'))
+        watch = self.adapter.watch(self.source)
+        self.addCleanup(watch.close)
+        with patch('koios_sentinel.wazuh.time.sleep') as sleep, patch('koios_sentinel.wazuh.MAX_ALERTS', 1):
+            sleep.side_effect = [None] * 6 + [AssertionError('watcher stalled')]
+            first = next(watch)
+            with self.source.open('a') as writer:
+                for identifier in ('late1', 'late2'):
+                    writer.write(json.dumps(dict(alert(), id=identifier)) + '\n')
+            self.source.unlink()
+            self.write(dict(alert('syscheck'), id='replacement'))
+            late = next(watch)
+            self.assertEqual(late['start_offset'], first['end_offset'])
+            self.assertEqual(late['findings'][0]['source_event_id'], 'late1')
+            self.assertEqual(next(watch)['findings'][0]['source_event_id'], 'late2')
+            replacement = next(watch)
+            self.assertEqual(replacement['findings'][0]['source_event_id'], 'replacement')
+            self.assertEqual(replacement['status'], 'incomplete')
+            self.assertEqual(len(self.store.held_reports()), 2)
+        watch.close()
+        self.assertIsNone(self.poll())
+
+    def test_live_rotation_partial_tail_does_not_block_or_join_next_file(self):
+        self.write(alert())
+        watch = self.adapter.watch(self.source)
+        self.addCleanup(watch.close)
+        with patch('koios_sentinel.wazuh.time.sleep', side_effect=[None, AssertionError('stalled')]):
+            next(watch)
+            with self.source.open('a') as writer:
+                writer.write('{"incomplete":')
+            self.source.rename(self.root / 'old')
+            self.write(alert('syscheck'))
+            replacement = next(watch)
+            self.assertEqual(replacement['integrity_alert_count'], 1)
+            self.assertEqual(replacement['start_offset'], 0)
+            self.assertTrue(replacement['skipped'])
+
     def test_rotation_and_copy_truncate_surface_gaps(self):
         self.write(alert())
         self.poll()
