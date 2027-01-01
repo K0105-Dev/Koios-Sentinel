@@ -783,3 +783,13 @@ The decision fingerprint covers their metadata and SHA-256 digests.
 The preview remained administrative and non-executable. No APT changes
 were made. Archive authenticity and real system rollback remain unverified.
 All 226 Python tests, 33 browser tests and Linux bundle checks passed.
+
+### Verify reviewed package versions
+
+The update-verify CLI compares each package in an approved simulation with
+one dpkg snapshot. A private dpkg root verified prior, unpacked, configured
+and rolled back states using real package operations. With temporary review
+state, the installed CLI correctly returned 1 for the unchanged acl and
+libacl1 versions and recorded both results. No host packages changed.
+All 228 Python tests and the Linux bundle lifecycle passed. Version checks
+do not verify application health or authorize installation.

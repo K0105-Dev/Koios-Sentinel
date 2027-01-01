@@ -200,3 +200,69 @@ def updater_unit(unit, runner=command):
             and fields.get('Result') in ('success', 'exit-code', 'signal', 'timeout', 'core-dump', 'oom-kill')):
         info.update(exited=exited, result=fields['Result'])
     return info
+
+
+def installed_versions(changes, runner=command):
+    """Compare a single dpkg snapshot with the reviewed transaction."""
+    query = runner(['/usr/bin/dpkg-query', '-W',
+                    '-f=${Package}\\t${Architecture}\\t${Version}\\t${Status}\\n'])
+    if not query['ok'] or not query['text'].strip():
+        raise ValueError('Package database unavailable')
+    packages = {}
+    for line in query['text'].splitlines():
+        fields = line.split('\t')
+        if len(fields) != 4:
+            raise ValueError('Unrecognized installed package record')
+        name, arch, version, status = fields
+        if (name, arch) in packages:
+            raise ValueError('Ambiguous package database')
+        packages[name, arch] = (version, status)
+    checks = []
+    for change in changes:
+        name, _, qualifier = change['package'].partition(':')
+        match = re.search(r'\[([a-z0-9-]+)\]$', change['source'])
+        arch = match[1] if match else None
+        version, status = packages.get((name, arch), (None, None))
+        if not arch or (qualifier and qualifier != arch):
+            state = 'unknown_architecture'
+        elif status is None or status.endswith((' config-files', ' not-installed')):
+            state = 'absent'
+            version = None
+        elif status not in ('install ok installed', 'hold ok installed'):
+            state = 'needs_attention'
+        elif version == change['candidate']:
+            state = 'matched'
+        elif version == change['installed']:
+            state = 'prior_version'
+        else:
+            state = 'different_version'
+        checks.append(dict(package=change['package'], architecture=arch, expected=change['candidate'],
+                           observed=version, state=state))
+    return checks
+
+
+def verify_update(policy, request_id, runner=command, marker=Path('/run/reboot-required')):
+    """Record a read-only observation. A review decision confers no install authority."""
+    stopped = policy.scan_controls()
+    if stopped():
+        raise ValueError('Verification paused by owner controls')
+    request = policy.get(request_id)
+    action = Action(**request['action'])
+    changes = action.parameters.get('changes')
+    if (request['state'] != 'approved' or action.operation != 'install_update'
+            or action.parameters.get('adapter') != 'apt_simulation'
+            or action.fingerprint() != request['fingerprint'] or not changes):
+        raise ValueError('Choose an approved APT simulation')
+    checks = installed_versions(changes, runner)
+    matched = sum(row['state'] == 'matched' for row in checks)
+    result = dict(request_id=request_id, fingerprint=request['fingerprint'], checks=checks,
+                  matched=matched, total=len(checks), verified=matched == len(checks),
+                  restart='requested' if marker.is_file() else 'unknown',
+                  limitation='Version check only. This does not verify application health or who installed the packages.')
+    with policy.store.connect() as db:
+        db.execute('BEGIN IMMEDIATE')
+        current = db.execute('SELECT state, action FROM action_requests WHERE id=?', (request_id,)).fetchone()
+        if stopped() or current != ('approved', action.canonical()):
+            raise ValueError('Verification interrupted or review changed')
+        policy._audit(db, 'update_versions_checked', request_id, result)
+    return result

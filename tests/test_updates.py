@@ -141,3 +141,63 @@ Conf app (2 stable [amd64])"""
         self.assertEqual(result['state'], 'invalidated')
         with self.assertRaises(ValueError):
             definition_preview(lambda argv: dict(ok=True, text='ClamAV 1/123/unknown'))
+
+    def test_verify_exact_review_without_install_or_reuse(self):
+        from koios_sentinel.updates import verify_update
+        action = apt_preview('app', self.run_command)
+        req = self.policy.request(action)
+        def snapshot(argv):
+            self.assertEqual(argv[0], '/usr/bin/dpkg-query')
+            return dict(ok=True, text='app\tamd64\t2\tinstall ok installed\n'
+                        'dependency\ti386\t3\tinstall ok installed\n')
+        with self.assertRaises(ValueError):
+            verify_update(self.policy, req['id'], snapshot)
+        with patch('koios_sentinel.updates.apt_preview', return_value=action):
+            self.policy.decide(req['id'], req['fingerprint'], True)
+        marker = self.policy.store.directory / 'reboot'
+        marker.touch()
+        result = verify_update(self.policy, req['id'], snapshot, marker)
+        self.assertFalse(result['verified'])
+        self.assertEqual(result['restart'], 'requested')
+        self.assertEqual([row['state'] for row in result['checks']], ['matched', 'absent'])
+        self.assertEqual(self.policy.history()[0]['details'], result)
+        self.assertEqual(self.policy.get(req['id'])['state'], 'approved')
+        def interrupted(argv):
+            self.policy.control('emergency_stop', True)
+            self.policy.control('emergency_stop', False)
+            return snapshot(argv)
+        with self.assertRaises(ValueError):
+            verify_update(self.policy, req['id'], interrupted)
+
+    def test_verify_dpkg_transaction_in_disposable_root(self):
+        from koios_sentinel import package_drill as drill
+        from koios_sentinel.updates import verify_update
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            drill.prepare(root)
+            def snapshot(argv):
+                self.assertEqual(argv[0], '/usr/bin/dpkg-query')
+                return dict(ok=True, text=drill.run(root, 'dpkg-query',
+                    '--admindir=/work/root/var/lib/dpkg', *argv[1:]))
+            self.plan = ('1 upgraded, 0 newly installed, 0 to remove and 0 not upgraded.\n'
+                         'Inst koios-drill [1] (2 fixture [all])\nConf koios-drill (2 fixture [all])')
+            def simulation(argv):
+                if argv[0].endswith('apt-get'):
+                    return dict(ok=True, text=self.plan)
+                return self.run_command(argv)
+            action = apt_preview(drill.NAME, simulation)
+            req = self.policy.request(action)
+            with patch('koios_sentinel.updates.apt_preview', return_value=action):
+                self.policy.decide(req['id'], req['fingerprint'], True)
+            def check(state):
+                result = verify_update(self.policy, req['id'], snapshot, root / 'reboot')
+                self.assertEqual(result['checks'][0]['state'], state)
+                self.assertEqual(result['verified'], state == 'matched')
+                self.assertEqual(result['restart'], 'unknown')
+            check('prior_version')
+            drill.install(root, '2', unpack=True)
+            check('needs_attention')
+            drill.install(root, '2')
+            check('matched')
+            drill.install(root, '1')
+            check('prior_version')

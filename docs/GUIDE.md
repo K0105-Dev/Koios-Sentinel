@@ -476,6 +476,23 @@ transaction fingerprint, including archive states and digests. Changed evidence 
 request. Use a new preview after invalidation. Denial skips the second probe.
 The decision records review only. No install, rollback or authentication runs.
 
+### Verify installed versions after a reviewed update
+
+Use `koios-sentinel update-verify REQUEST_ID` with the ID of an approved
+APT simulation. Run it after installing through your system updater or
+to check what remains pending. It takes one read-only dpkg snapshot and
+compares every reviewed package and dependency by name, architecture,
+version and configuration status. No installation or rollback is attempted.
+
+Exit 0 means every expected version is installed and configured. Exit 1
+means at least one check failed, including a missing dependency, a prior
+or unexpected version, an uncertain architecture or unfinished configuration.
+Exit 2 indicates a command error. The local activity log records completed
+checks and the system reboot marker. An absent marker leaves restart
+requirements unknown. A version match cannot establish application health,
+who made the change or whether unrelated packages changed. Rechecking
+an old review never grants permission to install anything.
+
 ## Interrupted recovery drill
 
 Run `koios-sentinel recovery-drill` to interrupt both a change and its restoration

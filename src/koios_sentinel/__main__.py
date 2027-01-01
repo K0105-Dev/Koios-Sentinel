@@ -107,6 +107,8 @@ def main(argv=None):
     quarantine.add_argument('--request', action='store_true', help='record a review-only request')
     definitions = commands.add_parser('definition-preview', help='review local ClamAV definition refresh scope')
     definitions.add_argument('--request', action='store_true', help='record a review-only request')
+    verify = commands.add_parser('update-verify', help='compare installed versions with an approved APT simulation')
+    verify.add_argument('request_id')
     update = commands.add_parser('update-preview', help='simulate one cached APT upgrade and its dependencies')
     update.add_argument('package')
     update.add_argument('--request', action='store_true', help='record a simulation-only review request')
@@ -480,6 +482,11 @@ def main(argv=None):
             from .quarantine import quarantine_preview
             action = quarantine_preview(store, args.report_id, args.finding)
             print(json.dumps(policy.request(action) if args.request else policy.preview(action), indent=2))
+        elif args.command == 'update-verify':
+            from .updates import verify_update
+            result = verify_update(policy, args.request_id)
+            print(json.dumps(result, indent=2))
+            return 0 if result['verified'] else 1
         elif args.command in ('update-preview', 'definition-preview'):
             from .updates import apt_preview, definition_preview
             if store.setting('emergency_stop', False):
