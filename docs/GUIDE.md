@@ -946,3 +946,15 @@ then starts a replacement after the deadline. It checks that one offline
 fixture scan completes and a third manager starts without repeating it.
 The test timer uses one-second accuracy and zero jitter. It leaves the
 desktop timer unchanged and contributes no days to the live pilot.
+
+## Test discovery recovery in isolation
+
+Run `.venv/bin/python tests/avahi_recovery_acceptance.py` on Linux with
+Bubblewrap, unprivileged user namespaces, iproute2, D-Bus, avahi-daemon
+and avahi-resolve-host-name. The test uses a private network namespace,
+a dummy interface, a private bus and temporary state. It first checks
+that an unauthorized lookup cannot run. A separate fixture simulates
+pilot eligibility and starts an Avahi daemon between the failed lookup
+and Koios's single retry. The test verifies the exact answer, one alert
+and no further lookup on a second related failure or diagnostic recheck.
+It does not enable discovery on the desktop or test a physical printer.

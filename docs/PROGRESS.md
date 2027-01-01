@@ -743,3 +743,14 @@ is explicit. A generic failure code cannot prove the cause.
 All 218 Python tests, loopback checks and Linux bundle checks passed.
 One approved lookup across printing and file sharing was verified with a
 simulated resolver. Physical device recovery remains unverified.
+
+### Native Avahi recovery
+
+The checkout and installed wheel passed tests/avahi_recovery_acceptance.py.
+An isolated native daemon became available between attempts. The second
+lookup returned the expected address, which was absent from the SQLite
+files. Two related observations produced one alert and a diagnostic recheck
+did not repeat the lookup. The test simulated pilot eligibility only in a
+temporary store. All 13 discovery and watched application unit tests passed.
+Host discovery remains disabled. Real printing and share access after
+recovery still need verification.
