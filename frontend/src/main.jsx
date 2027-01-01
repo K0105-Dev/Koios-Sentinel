@@ -88,6 +88,16 @@ function IncidentEvidence({report, disabled, onReport}) {
   const value = v => v == null ? 'Unavailable' : typeof v === 'boolean' ? (v ? 'Yes' : 'No') : String(v).replaceAll('_',' ').replaceAll('-',' ');
   return <section aria-label="Local diagnostic checks"><h3>Local diagnostic checks</h3>
     {Object.entries(labels).map(([key,label]) => <div key={key} className="queue-row"><strong>{label}</strong><span>{report.previous_values && key in report.previous_values && <small>Previously {value(report.previous_values[key])} → </small>}{value(facts[key])}</span></div>)}
+    {facts.ufw_outbound > 0 && <section className="notice" aria-label="Blocked destinations">
+      <h3>Blocked destinations</h3>
+      <p>Reported by {report.application}. The firewall log does not identify the sending application. No access change is available.</p>
+      {(facts.ufw_endpoints ?? []).map(({peer,protocol,port,blocks}) =>
+        <div className="queue-row" key={JSON.stringify([peer,protocol,port])}>
+          <strong>{peer}</strong><span>{protocol} port {port} · {blocks} {blocks === 1 ? 'block' : 'blocks'}</span>
+        </div>)}
+      {facts.ufw_outbound > (facts.ufw_endpoints ?? []).reduce((sum,row) => sum + row.blocks, 0) &&
+        <p>Some blocks have no verified TCP or UDP destination port.</p>}
+    </section>}
     {report.recheck_of && <p>{Object.keys(report.previous_values).length ? 'Changed readings are marked above.' : 'No change in comparable readings.'}</p>}
     <button disabled={busy || disabled} onClick={retry}>{busy ? 'Checking…' : 'Retry diagnostics'}</button>
     <p>Repeats local checks only. The application and its original operation will not restart.</p>

@@ -564,3 +564,21 @@ test('manager restart evidence stays distinct from live pilot coverage', async (
   await expect(check).toContainText('disposable timer');
   await expect(page.getByText('1 of 7 days with a usable scan')).toBeVisible();
 });
+
+test('firewall evidence separates reported application from blocked destinations', async ({page}) => {
+  await page.route('**/api/reports/*', async route => {
+    const response = await route.fetch();
+    const report = await response.json();
+    report.application = 'File sharing';
+    report.evidence = {ufw_outbound:3,ufw_endpoints:[{peer:'2001:db8::1',protocol:'TCP',port:445,blocks:2}]};
+    await route.fulfill({response,json:report});
+  });
+  await page.goto('/#token=fixture-session');
+  await page.getByRole('row').filter({hasText:'Application incident'}).filter({hasText:'urgent'}).first().getByRole('button').click();
+  const panel = page.getByRole('region',{name:'Blocked destinations'});
+  await expect(panel).toContainText('2001:db8::1');
+  await expect(panel).toContainText('TCP port 445 · 2 blocks');
+  await expect(panel).toContainText('does not identify the sending application');
+  await expect(panel).toContainText('Some blocks have no verified');
+  await expect(panel.getByRole('button')).toHaveCount(0);
+});

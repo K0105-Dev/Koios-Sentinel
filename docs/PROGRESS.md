@@ -754,3 +754,13 @@ did not repeat the lookup. The test simulated pilot eligibility only in a
 temporary store. All 13 discovery and watched application unit tests passed.
 Host discovery remains disabled. Real printing and share access after
 recovery still need verification.
+
+### Blocked destinations in incident details
+
+The Linux dashboard groups recent matching outbound UFW blocks by peer,
+protocol and destination port. The reporting app is shown separately
+because this log cannot confirm which app sent the traffic. No privileged
+access change is offered. Synthetic journal fixtures verified port parsing,
+ambiguous fields and redaction. All 220 Python tests, 33 browser tests and
+the Linux bundle lifecycle passed. The installed wheel passed all eight
+firewall evidence tests and the desktop served the rebuilt dashboard.

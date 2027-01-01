@@ -20,11 +20,36 @@ class FirewallTests(unittest.TestCase):
             'IN=eth0 OUT=eth1 DST=2001:db8::1',
             'IN= OUT=eth0 DST=2001:db8::11',
             'IN= OUT=eth0 DST=::1 PROTO=ICMP [SRC=::1 DST=2001:db8::1 ]'))
-        self.assertEqual(peer_evidence('2001:0db8::1', runner), {'ufw_outbound': 1})
+        self.assertEqual(peer_evidence('2001:0db8::1', runner), {
+            'ufw_outbound': 1, 'ufw_endpoints': [
+                dict(peer='2001:db8::1', protocol='TCP', port=443, blocks=1)]})
         self.assertNotIn('2001:', str(runner.call_args))
         for alias in (None, 'printer name', 'fe80::1%eth0', '--help'):
             self.assertEqual(peer_evidence(alias, runner), {})
         runner.assert_called_once()
+
+    def test_endpoint_counts_exclude_invalid_ports_and_private_fields(self):
+        prefix = 'IN= OUT=private0 DST=192.0.2.1 SRC=192.0.2.99 SPT=54321 '
+        result = journal(*(prefix + tail for tail in (
+            'PROTO=TCP DPT=445', 'PROTO=TCP DPT=445', 'PROTO=UDP DPT=445',
+            'PROTO=ICMP [SRC=192.0.2.99 DST=192.0.2.1 PROTO=TCP DPT=445 ]',
+            'PROTO=TCP DPT=65536', 'PROTO=UDP DPT=0', 'PROTO=TCP DPT=abc')))
+        facts = peer_evidence('192.0.2.1', lambda argv: result)
+        self.assertEqual(facts, dict(ufw_outbound=7, ufw_endpoints=[
+            dict(peer='192.0.2.1', protocol='TCP', port=445, blocks=2),
+            dict(peer='192.0.2.1', protocol='UDP', port=445, blocks=1)]))
+        with tempfile.TemporaryDirectory() as tmp, patch(
+                'koios_sentinel.incidents.peer_evidence', return_value=facts):
+            inc = Incidents(Store(Path(tmp)), lambda: dict(network='link_up'))
+            report = inc.record('File sharing', 'connection', 'server')
+            exported = json.dumps(redacted(report))
+            self.assertNotIn('192.0.2.1', exported)
+            self.assertNotIn('ufw_endpoints', exported)
+            self.assertNotIn('evidence', redacted(report))
+
+    def test_duplicate_log_fields_are_ambiguous(self):
+        result = journal('IN= OUT=eth0 DST=192.0.2.1 PROTO=TCP DPT=80 DPT=443')
+        self.assertEqual(peer_evidence('192.0.2.1', lambda argv: result), {'ufw_outbound': None})
 
     def test_no_access_empty_or_invalid_is_unknown(self):
         for result in (dict(ok=False), journal(), journal('IN= OUT=eth0'), dict(ok=True, text='invalid')):

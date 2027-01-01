@@ -1,4 +1,5 @@
 """Local incident correlation with immutable per-observation reports."""
+from collections import Counter
 from datetime import datetime, timedelta, timezone
 import ipaddress
 import json
@@ -97,6 +98,7 @@ def outbound_blocks(peers, runner):
     if not result['ok'] or not result['text'].strip():
         return unavailable
     matches = 0
+    endpoints = Counter()
     for line in result['text'].splitlines():
         try:
             message = json.loads(line)['MESSAGE']
@@ -104,13 +106,28 @@ def outbound_blocks(peers, runner):
                 return unavailable
             # Ignore embedded original headers in ICMP errors.
             header = message.split(' [', 1)[0]
-            fields = dict(part.split('=', 1) for part in header.split() if '=' in part)
+            fields = {}
+            for part in header.split():
+                key, separator, value = part.partition('=')
+                if separator and key in ('IN', 'OUT', 'DST', 'PROTO', 'DPT'):
+                    if key in fields:
+                        return unavailable
+                    fields[key] = value
             destination = ipaddress.ip_address(fields['DST'])
             if not fields['IN'] and fields['OUT'] and destination in peers:
                 matches += 1
+                protocol, port = fields.get('PROTO'), fields.get('DPT', '')
+                if (protocol in ('TCP', 'UDP') and re.fullmatch('[0-9]{1,5}', port)
+                        and 1 <= int(port) <= 65535):
+                    endpoints[str(destination), protocol, int(port)] += 1
         except (KeyError, TypeError, ValueError):
             return unavailable
-    return {'ufw_outbound': matches}
+    facts = {'ufw_outbound': matches}
+    if endpoints:
+        facts['ufw_endpoints'] = [
+            dict(peer=peer, protocol=protocol, port=port, blocks=count)
+            for (peer, protocol, port), count in sorted(endpoints.items())]
+    return facts
 
 
 BLOCK_NOTE = 'Recent UFW logs show outbound blocks to a matching address. The sending application is unknown.'

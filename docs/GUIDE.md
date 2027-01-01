@@ -747,8 +747,12 @@ lookup with a new time window. Unmapped names and scoped IPv6 addresses skip the
 
 A match cannot identify the sending application. Zero matches cannot rule out
 a block. Missing, empty or unreadable logs leave the reading unavailable.
-Koios stores the count and the local alias without copying log lines into the
-report, contacting the peer or changing firewall rules.
+The local report groups matching TCP and UDP blocks by destination address,
+protocol and port. Blocks without a usable port still count toward the
+total. Duplicate destination or direction fields make the reading unavailable.
+Koios excludes raw log lines, source ports and interface names. Destination
+details stay out of cloud review. The diagnostic check does not contact the
+peer or change firewall rules.
 
 ## Windows package acceptance
 
