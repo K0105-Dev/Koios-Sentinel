@@ -215,14 +215,14 @@ function QueueReview({preview, api}) {
   const [busy, setBusy] = useState(false);
   const [result, setResult] = useState(null);
   const [error, setError] = useState('');
-  if (!preview.report_id || !preview.fingerprint) return null;
+  if ((!preview.report_id && !preview.sequence) || !preview.fingerprint) return null;
   async function queue() {
     setBusy(true);
     setError('');
-    const body = {report_id:preview.report_id, fingerprint:preview.fingerprint};
+    const body = {report_id:preview.report_id, sequence:preview.sequence, fingerprint:preview.fingerprint};
     if (!preview.freshclam) body.package = preview.action.target;
     try {
-      setResult(await api('update-request', {method:'POST',body:JSON.stringify(body)}));
+      setResult(await api(preview.sequence ? 'weekly-request' : 'update-request', {method:'POST',body:JSON.stringify(body)}));
     } catch (e) { setError(e.message); }
     finally { setBusy(false); }
   }
@@ -289,4 +289,23 @@ export function FindingLabel({number, assessment, onSave}) {
     </label>
     {error && <p role="alert">{error}</p>}
   </>;
+}
+
+
+export function WeeklyPlan({plan, api}) {
+  const [selected, setSelected] = useState(null);
+  return <section className="panel" aria-label="Weekly update plan">
+    <div className="panel-heading"><h2>Weekly update plan</h2><span>{new Date(plan.recorded).toLocaleString()}</span></div>
+    <p>These simulations use cached APT metadata. Queueing a plan checks all proposed changes again.</p>
+    {plan.results.map(item => <div key={item.package}>
+      <div className="queue-row">
+        <strong>{item.package}</strong>
+        {item.state === 'review_required' ?
+          <button onClick={() => setSelected(item.package)}>Review {item.package}</button> :
+          <span>{item.state === 'no_cached_offer' ? 'No cached upgrade' : 'Could not verify upgrade'}</span>}
+      </div>
+      {selected === item.package && item.preview && <UpdateReview
+        preview={{...item.preview, sequence:plan.sequence}} api={api} close={() => setSelected(null)}/>}
+    </div>)}
+  </section>;
 }

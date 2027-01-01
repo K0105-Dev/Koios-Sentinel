@@ -161,6 +161,32 @@ class DashboardTests(unittest.TestCase):
             self.assertEqual(post(), 200)
         self.assertTrue(json.loads(self.request(url)[1])['items'][0]['last_check'])
 
+    def test_weekly_review_api_accepts_only_current_simulated_plan(self):
+        from unittest.mock import patch
+        from koios_sentinel.maintenance import configure, plan
+        from koios_sentinel.policy import Action
+        jobs = self.server.jobs
+        jobs.resources = lambda: None
+        job = configure(jobs, ['editor'])['jobs'][0]
+        action = Action('install_update', 'editor', dict(adapter='apt_simulation',
+                        simulation_only=True, changes=[]), 'fixture', requires_elevation=True)
+        plan(jobs, job, idle=lambda: None, simulate=lambda name: action)
+        current = json.loads(self.request('/api/jobs')[1])['weekly_plan']
+        data = dict(sequence=current['sequence'], package='editor', fingerprint=action.fingerprint())
+        def post(auth=True, **extra):
+            return self.request('/api/weekly-request', auth=auth, method='POST',
+                headers={'Content-Type':'application/json'}, data=json.dumps(data | extra).encode())
+        self.assertEqual(post(False)[0], 401)
+        self.assertEqual(post(approve=True)[0], 400)
+        with patch('koios_sentinel.maintenance.apt_preview', return_value=action) as simulate:
+            self.assertEqual(post(package='other')[0], 400)
+            self.assertEqual(post(sequence='stale')[0], 400)
+            simulate.assert_not_called()
+            status, body, _ = post()
+            self.assertEqual(status, 200)
+            self.assertEqual(json.loads(body)['state'], 'pending')
+            simulate.assert_called_once_with('editor')
+
     def test_offer_preview(self):
         from unittest.mock import patch
         from koios_sentinel.inventory import collect

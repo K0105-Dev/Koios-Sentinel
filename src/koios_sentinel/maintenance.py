@@ -118,3 +118,33 @@ def plan(jobs, job, idle=None, simulate=apt_preview):
             return dict(state='disabled')
         Policy._audit(db, 'weekly_update_plan', details=dict(state=state, results=results))
     return dict(state=state, next_due=due, packages=len(results))
+
+
+def latest_plan(store):
+    with store.connect() as db:
+        row = db.execute("""SELECT sequence,time,event,details FROM audit
+            WHERE event IN ('weekly_update_plan','update_planning_enabled','update_planning_disabled')
+            ORDER BY sequence DESC LIMIT 1""").fetchone()
+    if not row or row[2] != 'weekly_update_plan':
+        return None
+    return dict(sequence=str(row[0]), recorded=row[1], **json.loads(row[3]))
+
+
+def queue_plan(policy, sequence, package, fingerprint):
+    """Recheck the selected package and reject replaced schedules or changed plans."""
+    controls = policy.scan_controls()
+
+    def guard():
+        current = latest_plan(policy.store)
+        return controls() or not current or current['sequence'] != sequence
+
+    current = latest_plan(policy.store)
+    if not current or current['sequence'] != sequence or controls():
+        raise ValueError('Weekly plan unavailable or paused. Refresh before queueing.')
+    if not any(item['package'] == package and item['state'] == 'review_required'
+               and item['preview']['fingerprint'] == fingerprint for item in current['results']):
+        raise ValueError('Select a package from this weekly plan.')
+    action = apt_preview(package)
+    if action.fingerprint() != fingerprint:
+        raise ValueError('The simulated changes differ. Review a fresh preview.')
+    return policy.request(action, review_guard=guard)

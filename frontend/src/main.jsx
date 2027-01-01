@@ -3,7 +3,7 @@ import Requests from './Requests.jsx';
 import Outcomes from './Outcomes.jsx';
 import Ask from './Ask.jsx';
 import Devices from './Devices.jsx';
-import {Health, Inventory, Pilot, ScanGaps, FindingLabel} from './Evidence.jsx';
+import {Health, Inventory, WeeklyPlan, Pilot, ScanGaps, FindingLabel} from './Evidence.jsx';
 import React, {useEffect, useRef, useState} from 'react';
 import {createRoot} from 'react-dom/client';
 import './style.css';
@@ -300,6 +300,8 @@ function App() {
       {tab === 'pilot' && data?.jobs.pilot && <Pilot pilot={data.jobs.pilot} inspect={async id => {
         if (await inspect(id)) requestAnimationFrame(() => document.querySelector('.detail')?.scrollIntoView());
       }}/>}
+      {tab === 'audit' && data?.jobs.weekly_plan &&
+        <WeeklyPlan key={data.jobs.weekly_plan.sequence} plan={data.jobs.weekly_plan} api={api}/>}
       {tab === 'audit' && data?.status.pause_ids && <Requests api={api} refresh={refresh} audit={data.audit}/>}
       {tab === 'audit' && data?.status.pause_ids && <ReviewedUpdates api={api} refresh={refresh} audit={data.audit} paused={data.status.emergency_stop || data.status.maintenance_mode}/> }
       {tab === 'audit' && data && <section className="panel"><div className="panel-heading"><h2>Activity log</h2><span>Local proposals and decisions</span></div>{!data.audit.length ? <Empty>No actions or control changes recorded.</Empty> : data.audit.map(a => <div className="audit-row" key={a.sequence}><time>{date(a.time)}</time><strong>{a.event.replaceAll('_',' ')}</strong><details><summary>Evidence</summary><pre>{JSON.stringify(a.details, null, 2)}</pre></details></div>)}</section>}

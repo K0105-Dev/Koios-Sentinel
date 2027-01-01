@@ -831,3 +831,15 @@ No schedule was enabled on the host. Automatic installation remains open.
 236 Python and 35 browser tests passed. After adjusting combined job exit
 codes, 22 scheduler tests and Linux bundle checks passed. The installed
 wheel passed all five planning tests.
+
+### Weekly plans in the review queue
+
+The latest weekly plan now appears in the activity log with per-package
+previews. Queueing repeats the APT simulation and checks the schedule,
+owner controls and fingerprint before creating a pending request.
+Reconfiguration retires the previous plan. No request grants installation
+authority. The full suite passed 237 Python and 36 browser tests. One
+additional dashboard API test passed separately. Linux bundle and Windows
+ZIP fixture checks passed. The installed desktop passed seven targeted
+checks after the dashboard and maintenance files were updated individually
+during an active daily scan.

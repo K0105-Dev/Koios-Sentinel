@@ -414,8 +414,13 @@ minutes through systemd-logind. Missing evidence or resumed activity
 defers planning until a later activation. These checks run between package
 simulations. Completed passes are due again the next Monday at 00:00 UTC.
 
-Open **Activity log → Weekly update plan → Evidence** to see which
-packages need review, have no cached upgrade or could not be verified.
+Open **Activity log → Weekly update plan** to see which packages need review,
+have no cached upgrade or could not be verified. Choose **Review** for one
+package to inspect the dependency list, recovery evidence and restart risks.
+**Queue for review** repeats the simulation and creates a pending five-minute
+request only if the fingerprint still matches. Reconfiguring or disabling
+planning retires the displayed plan. Prior evidence stays in the activity
+log until normal retention expires.
 An incomplete pass indicates at least one unverified package. The worker
 does not refresh repositories, approve changes or install packages.
 Automatic installation of routine updates remains unavailable.

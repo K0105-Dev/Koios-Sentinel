@@ -641,3 +641,23 @@ test('software review links to the inventory and filters changed offers', async 
   await expect(table.getByRole('row')).toHaveCount(2);
   await expect(table).toContainText('package-3');
 });
+
+test('weekly package plan queues only the selected simulation', async ({page}) => {
+  const weekly_plan = {sequence:'7',recorded:'2027-01-01T01:00:00Z',results:[
+    {package:'editor',state:'review_required',preview:{fingerprint:'exact',action:{target:'editor',
+      parameters:{changes:[{package:'editor',installed:'1',candidate:'2'}]}}}},
+    {package:'viewer',state:'unverified'},{package:'reader',state:'no_cached_offer'}]};
+  await page.route('**/api/jobs', route=>route.fulfill({json:{jobs:[],weekly_plan}}));
+  await page.route('**/api/weekly-request',route=>{
+    expect(route.request().postDataJSON()).toEqual({sequence:'7',package:'editor',fingerprint:'exact'});
+    return route.fulfill({json:{state:'pending',expires_at:'2027-01-01T02:00:00Z'}});
+  });
+  await page.goto('/#token=fixture-session');
+  await page.getByRole('button',{name:'Activity log'}).click();
+  const plan = page.getByRole('region',{name:'Weekly update plan'});
+  await expect(plan).toContainText('No cached upgrade');
+  await expect(plan).toContainText('Could not verify upgrade');
+  await plan.getByRole('button',{name:'Review editor'}).click();
+  await plan.getByRole('button',{name:'Queue for review'}).click();
+  await expect(plan).toContainText('Queued for review');
+});

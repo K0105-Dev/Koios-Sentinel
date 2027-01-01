@@ -74,3 +74,28 @@ class MaintenanceTests(unittest.TestCase):
                 configure(self.jobs, names)
         result = plan(self.jobs, self.job, lambda: None, Mock(side_effect=ValueError()))
         self.assertEqual(result['state'], 'incomplete')
+
+    def test_weekly_review_rechecks_and_rejects_superseded_results(self):
+        from koios_sentinel.maintenance import latest_plan, queue_plan
+        policy = self.jobs.policy
+        def simulate(name):
+            return Action('install_update', name, dict(adapter='apt_simulation', simulation_only=True),
+                          'Test plan', requires_elevation=True)
+        plan(self.jobs, self.job, lambda: None, simulate)
+        current = latest_plan(self.jobs.store)
+        args = (policy, current['sequence'], 'app', simulate('app').fingerprint())
+        with patch('koios_sentinel.maintenance.apt_preview', return_value=simulate('other')):
+            with self.assertRaisesRegex(ValueError, 'differ'):
+                queue_plan(*args)
+        with patch('koios_sentinel.maintenance.apt_preview', side_effect=simulate):
+            self.assertEqual(queue_plan(*args)['state'], 'pending')
+            with self.assertRaisesRegex(ValueError, 'already queued'):
+                queue_plan(*args)
+        def changed(name):
+            disable(self.jobs)
+            return simulate(name)
+        with patch('koios_sentinel.maintenance.apt_preview', side_effect=changed):
+            with self.assertRaisesRegex(ValueError, 'interrupted'):
+                queue_plan(policy, current['sequence'], 'libtest', simulate('libtest').fingerprint())
+        self.assertIsNone(latest_plan(self.jobs.store))
+        self.assertEqual(policy.open_requests()['total'], 1)

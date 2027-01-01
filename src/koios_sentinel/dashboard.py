@@ -128,8 +128,9 @@ class Handler(BaseHTTPRequestHandler):
                 if self.server.jobs:
                     from .pilot import pilot
                     from .watchdog import watcher_status
+                    from .maintenance import latest_plan
                     self.send_body(200, {**self.server.jobs.status(), 'pilot': pilot(store),
-                                         'integrity_watchers': watcher_status(store)})
+                                         'weekly_plan': latest_plan(store), 'integrity_watchers': watcher_status(store)})
                 else:
                     self.send_body(200, {'jobs': [], 'runs': []})
             elif path == '/api/alerts':
@@ -183,7 +184,7 @@ class Handler(BaseHTTPRequestHandler):
             return
         path = unquote(urlsplit(self.path).path)
         diagnose = path in ('/api/diagnose', '/api/recheck', '/api/incident-outcome') and self.server.defender_state is None
-        preview = path in ('/api/update-preview', '/api/definition-preview', '/api/update-request', '/api/update-verify') and self.server.defender_state is None
+        preview = path in ('/api/update-preview', '/api/definition-preview', '/api/update-request', '/api/weekly-request', '/api/update-verify') and self.server.defender_state is None
         control = path == '/api/defender-control' and self.server.defender_state is not None
         linux_control = path == '/api/observation-control' and self.server.defender_state is None
         device = path in ('/api/devices/export', '/api/devices/import', '/api/devices/forget')
@@ -273,6 +274,9 @@ class Handler(BaseHTTPRequestHandler):
                 definitions = path == '/api/definition-preview'
                 verify = path == '/api/update-verify'
                 expected = {'request_id', 'fingerprint'} if verify else {'report_id'} if definitions else {'report_id', 'package'}
+                weekly = path == '/api/weekly-request'
+                if weekly:
+                    expected = {'sequence', 'package', 'fingerprint'}
                 queue = path == '/api/update-request'
                 if queue and isinstance(body, dict):
                     expected = {'report_id', 'fingerprint'}
@@ -285,7 +289,10 @@ class Handler(BaseHTTPRequestHandler):
                     self.send_body(409, {'error': 'Another preview is running.'})
                     return
                 try:
-                    if queue:
+                    if weekly:
+                        from .maintenance import queue_plan
+                        result = queue_plan(self.server.policy, **body)
+                    elif queue:
                         result = queue_review(self.server.policy, **body)
                     elif verify:
                         if self.server.policy.get(body['request_id'])['fingerprint'] != body['fingerprint']:
