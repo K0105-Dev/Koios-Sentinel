@@ -479,6 +479,15 @@ previous successful APT check. The comparison skips unavailable APT readings.
 The first successful inventory establishes a baseline. Routine summaries
 stay in the dashboard without creating desktop alerts.
 
+**Previous offers** compares installed software with the last successful
+offer check for each source. APT matches the package name, architecture
+and version. Snap matches the name, version and revision, even when the
+current inventory is offline. Each table shows the earlier check time.
+An unchanged version is still the one seen at that check. A different
+version may be newer or older. A missing or ambiguous entry cannot confirm
+installation. A match alone cannot establish who installed the update,
+whether configuration finished or whether the application works.
+
 The user inventory timer runs at 09:00 local time with up to 15 minutes of jitter
 and persistent catch-up. Stop and maintenance controls pause collection. Exit
 codes 1, 2 and 3 indicate partial coverage, failure and paused collection.

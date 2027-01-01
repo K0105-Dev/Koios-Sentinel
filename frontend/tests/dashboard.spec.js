@@ -626,6 +626,9 @@ test('software review links to the inventory and filters changed offers', async 
     const response = await route.fetch();
     const report = await response.json();
     if (report.event_type === 'inventory') {
+      report.offer_outcomes = {snap:{previous:'2026-12-30T10:00:00Z',
+        rows:[{name:'snap-fixture',offered:'1',offered_revision:'41',installed:'1',
+          installed_revision:'41',state:'matched'}]}};
       report.snap_offer_count = 1;
       report.packages.snap = [{name:'snap-fixture',revision:'41',version:'1',state:'review_required',
         candidate:'2',candidate_revision:'42',classification:'unclassified'}];
@@ -641,6 +644,9 @@ test('software review links to the inventory and filters changed offers', async 
   await expect(panel).toContainText('28 cached APT offers');
   await expect(panel).toContainText('older than 48 hours');
   await panel.getByRole('button',{name:'Review software'}).click();
+  const outcomes = page.getByRole('region',{name:'Previous offers'});
+  await expect(outcomes).toContainText('1 of 1 matched');
+  await expect(outcomes.getByRole('table',{name:'Snap version checks'})).toContainText('1 (rev 41)');
   const snapHistory = page.getByRole('table',{name:'Snap changes'});
   await expect(snapHistory).toContainText('Automatic refresh');
   await expect(snapHistory).toContainText('Error');

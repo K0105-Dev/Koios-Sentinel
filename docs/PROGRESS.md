@@ -923,3 +923,11 @@ new revision produced the expected inventory results. The fixture observed
 only GET requests to /v2/find?select=refresh. No live store check ran.
 The pilot setting remains off. All 251 Python tests, 39 Chromium tests
 and Linux bundle checks passed.
+
+### Installed versions after update offers
+
+A disposable inventory compared 3,408 installed APT packages with the
+last local snapshot. All 227 previously offered packages retained their
+prior versions. Tests cover offline Snap revision changes and unavailable
+or ambiguous package records. No online checks or updates ran.
+All 253 Python tests, 39 Chromium tests and Linux bundle checks passed.

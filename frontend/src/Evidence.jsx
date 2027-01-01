@@ -24,6 +24,24 @@ export function Records({title, columns, rows}) {
   </section>;
 }
 
+function OfferOutcomes({outcomes}) {
+  const version = (value, revision) => revision ? value + ' (rev ' + revision + ')' : value;
+  return <section aria-label="Previous offers">
+    <h3>Previous offers</h3>
+    <p>A match confirms the installed version and, for Snap, the revision.
+      It cannot verify who installed it or whether the software works.</p>
+    {Object.entries(outcomes).map(([source, group]) => <div key={source}>
+      <p>Offered {new Date(group.previous).toLocaleString()} · {group.rows.filter(row =>
+        row.state === 'matched').length} of {group.rows.length} matched</p>
+      <Records title={source === 'apt' ? 'APT version checks' : 'Snap version checks'}
+        columns={['Package','Offered','Installed','Result']}
+        rows={group.rows.map(row => [row.architecture ? row.name + ':' + row.architecture : row.name,
+          version(row.offered, row.offered_revision), version(row.installed, row.installed_revision),
+          row.state.replaceAll('_',' ')])}/>
+    </div>)}
+  </section>;
+}
+
 export function Inventory({report, api, stopped}) {
   const [preview, setPreview] = useState(null);
   const [pending, setPending] = useState('');
@@ -62,6 +80,7 @@ export function Inventory({report, api, stopped}) {
       {definitionMode && error && <p role="alert">{error}</p>}
       {preview?.freshclam && <DefinitionReview preview={preview} api={api} close={() => setPreview(null)}/>}
     </section>
+    {report.offer_outcomes && <OfferOutcomes outcomes={report.offer_outcomes}/>}
     {report.snap_changes && <section aria-label="Snap history">
       <h3>Snap history</h3>
       <p>These changes come from snapd. Later attempts may have resolved earlier errors.

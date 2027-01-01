@@ -162,24 +162,64 @@ BACKENDS = {
 }
 
 
+def offer_outcomes(previous, installed):
+    """Compare observations only. An exact version does not prove updater success."""
+    current = {}
+    for row in installed:
+        key = row['name'], row.get('architecture')
+        current[key] = row if key not in current else None
+    outcomes = []
+    for offer in previous:
+        if offer['state'] != 'review_required':
+            continue
+        key = offer['name'], offer.get('architecture')
+        row = current.get(key)
+        candidate = offer['candidate'], offer.get('candidate_revision')
+        observed = (row['version'], row.get('revision')) if row else (None, None)
+        if key not in current:
+            state = 'not_listed'
+        elif row is None:
+            state = 'ambiguous'
+        elif observed == candidate:
+            state = 'matched'
+        elif observed == (offer['version'], offer.get('revision')):
+            state = 'unchanged'
+        else:
+            state = 'different'
+        outcomes.append(dict(name=key[0], architecture=key[1], state=state,
+                             offered=candidate[0], offered_revision=candidate[1],
+                             installed=observed[0], installed_revision=observed[1]))
+    return outcomes
+
+
 def compare_offers(store, report):
-    if 'apt' not in report['packages']:
-        return
-    with store.connect() as db:
-        previous = db.execute("""SELECT started_at, json_extract(body,'$.packages.apt')
-            FROM reports WHERE json_extract(body,'$.event_type')='inventory'
-            AND json_type(body,'$.packages.apt')='array' AND started_at < ?
-            ORDER BY started_at DESC, rowid DESC LIMIT 1""", (report['started_at'],)).fetchone()
-    if not previous:
-        return
-    known = {(p['name'], p.get('architecture'), p['version'], p.get('candidate'))
-             for p in json.loads(previous[1]) if p['state'] == 'review_required'}
-    changed = 0
-    for row in report['packages']['apt']:
-        if row['state'] == 'review_required':
-            row['changed_offer'] = (row['name'], row['architecture'], row['version'], row['candidate']) not in known
-            changed += int(row['changed_offer'])
-    report['offer_comparison'] = dict(previous=previous[0], changed=changed)
+    for backend in ('apt', 'snap'):
+        rows = report['packages'].get(backend)
+        if rows is None:
+            continue
+        path = '$.packages.' + backend
+        with store.connect() as db:
+            previous = db.execute("""SELECT started_at, json_extract(body, ?)
+                FROM reports WHERE json_extract(body,'$.event_type')='inventory'
+                AND json_type(body, ?)='array' AND started_at < ?
+                AND (?='apt' OR json_type(body,'$.snap_offer_count')='integer')
+                ORDER BY started_at DESC, rowid DESC LIMIT 1""",
+                (path, path, report['started_at'], backend)).fetchone()
+        if not previous:
+            continue
+        prior = json.loads(previous[1])
+        outcomes = offer_outcomes(prior, rows)
+        if outcomes:
+            report.setdefault('offer_outcomes', {})[backend] = dict(previous=previous[0], rows=outcomes)
+        if backend == 'apt':
+            known = {(p['name'], p.get('architecture'), p['version'], p.get('candidate'))
+                     for p in prior if p['state'] == 'review_required'}
+            changed = 0
+            for row in rows:
+                if row['state'] == 'review_required':
+                    row['changed_offer'] = (row['name'], row['architecture'], row['version'], row['candidate']) not in known
+                    changed += int(row['changed_offer'])
+            report['offer_comparison'] = dict(previous=previous[0], changed=changed)
 
 
 def review_summary(store):

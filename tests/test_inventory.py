@@ -157,3 +157,39 @@ class InventoryTests(unittest.TestCase):
         self.assertNotIn('private', json.dumps(summary))
         self.assertNotIn('offer_comparison', redacted(changed))
         self.assertTrue(changed['packages']['apt'][0]['changed_offer'])
+
+    def test_offline_inventory_verifies_previous_snap_revision(self):
+        self.store.set_setting('snap_checks', True)
+        self.outputs['offers'] = 'Name Version Rev Size Publisher Notes\nsecret 2 15 1MB pub -'
+        first = self.run_inventory()
+        self.assertNotIn('offer_outcomes', first)
+        self.store.set_setting('snap_checks', False)
+        self.outputs['apt'] = None
+        old = self.run_inventory()['offer_outcomes']
+        self.assertNotIn('apt', old)
+        self.assertEqual(old['snap']['rows'][0]['state'], 'unchanged')
+        self.outputs['snap'] = self.outputs['snap'].replace('2 14', '2 15')
+        report = self.run_inventory()
+        group = report['offer_outcomes']['snap']
+        self.assertEqual(group['previous'], first['started_at'])
+        self.assertEqual(group['rows'][0]['state'], 'matched')
+        self.assertNotIn('offer_outcomes', redacted(report))
+        self.assertNotIn('secret', json.dumps(redacted(report)))
+        self.outputs['snap'] = self.outputs['snap'].replace('2 15', '2 16')
+        self.assertEqual(self.run_inventory()['offer_outcomes']['snap']['rows'][0]['state'], 'different')
+        self.store.set_setting('snap_checks', True)
+        self.outputs['offers'] = 'All snaps up to date.'
+        self.run_inventory()
+        self.assertNotIn('offer_outcomes', self.run_inventory())
+
+    def test_apt_offer_outcomes_require_unique_architecture_match(self):
+        from koios_sentinel.inventory import offer_outcomes
+        prior = dict(name='editor', architecture='amd64', version='1', candidate='2', state='review_required')
+        match = dict(name='editor', architecture='amd64', version='2')
+        other = dict(match, architecture='i386')
+        for installed, state in [([match, other], 'matched'), ([other], 'not_listed'),
+                                 ([match, match], 'ambiguous'), ([dict(match, version='3')], 'different')]:
+            self.assertEqual(offer_outcomes([prior], installed)[0]['state'], state)
+        self.run_inventory()
+        self.outputs['apt'] = 'Listing...\nprivate/now 2 amd64 [installed]'
+        self.assertEqual(self.run_inventory()['offer_outcomes']['apt']['rows'][0]['state'], 'matched')
