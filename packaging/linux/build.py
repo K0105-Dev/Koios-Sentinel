@@ -22,6 +22,7 @@ with tempfile.TemporaryDirectory() as tmp:
     subprocess.run([sys.executable, '-m', 'pip', 'wheel', '--disable-pip-version-check',
                     '--no-deps', '--wheel-dir', bundle, source], check=True)
     shutil.copyfile(Path(__file__).with_name('install.py'), bundle / 'install.py')
+    shutil.copyfile(Path(__file__).with_name('org.koios.sentinel.policy'), bundle / 'org.koios.sentinel.policy')
     shutil.copytree(repo / 'systemd', bundle / 'systemd')
     files = sorted(p for p in bundle.rglob('*') if p.is_file())
     with (bundle / 'SHA256SUMS').open('w') as sums:

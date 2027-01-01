@@ -1,0 +1,84 @@
+import os
+from pathlib import Path
+import subprocess
+import tempfile
+import unittest
+from unittest.mock import Mock, patch
+from xml.etree import ElementTree
+
+from koios_sentinel.auth_check import ACTION, challenge, check
+from koios_sentinel.policy import Action, Policy
+from koios_sentinel.store import Store
+
+
+class AuthTests(unittest.TestCase):
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.policy = Policy(Store(tmp.name))
+        self.action = Action('install_update', 'editor', dict(adapter='apt_simulation', simulation_only=True),
+                             'Check editor', requires_elevation=True)
+        self.simulate = Mock(return_value=self.action)
+
+    def approved(self):
+        request = self.policy.request(self.action)
+        with patch('koios_sentinel.updates.apt_preview', self.simulate):
+            self.policy.decide(request['id'], request['fingerprint'], True)
+        return request['id'], request['fingerprint']
+
+    def test_two_prompts_denial_and_no_replay(self):
+        auth = Mock(side_effect=['checked', 'denied'])
+        confirm = Mock(return_value=True)
+        for state in ['checked', 'denied']:
+            args = self.approved()
+            result = check(self.policy, *args, confirm, auth, self.simulate)
+            self.assertFalse(result['executable'])
+            self.assertEqual(result['state'], state)
+            with self.assertRaises(ValueError):
+                check(self.policy, *args, confirm, auth, self.simulate)
+        self.assertEqual(auth.call_count, 2)
+        self.assertEqual(confirm.call_count, 2)
+
+    def test_denial_and_changed_target(self):
+        auth = Mock(return_value='checked')
+        first = self.approved()
+        self.assertEqual(check(self.policy, *first, lambda *_:False, auth, self.simulate)['state'], 'cancelled')
+        auth.assert_not_called()
+        second = self.approved()
+        changed = Action('install_update', 'other', {}, 'Other')
+        result = check(self.policy, *second, lambda *_:True, auth, Mock(side_effect=[self.action, changed]))
+        self.assertEqual(result['state'], 'changed')
+
+    def test_control_epoch_and_wrong_fingerprint(self):
+        args = self.approved()
+        with self.assertRaises(ValueError):
+            check(self.policy, args[0], 'changed', Mock(), Mock(), self.simulate)
+        def pause(*_):
+            self.policy.control('maintenance_mode', True)
+            self.policy.control('maintenance_mode', False)
+            return True
+        auth = Mock()
+        self.assertEqual(check(self.policy, *args, pause, auth, self.simulate)['state'], 'cancelled')
+        auth.assert_not_called()
+
+    def test_policy_and_noninteractive_checks(self):
+        path = Path(__file__).resolve().parents[1] / 'packaging/linux/org.koios.sentinel.policy'
+        rule = ElementTree.parse(path).find('action')
+        self.assertEqual(rule.get('id'), ACTION)
+        self.assertEqual({x.tag:x.text for x in rule.find('defaults')},
+                         dict(allow_any='no', allow_inactive='no', allow_active='auth_admin'))
+        defaults = 'implicit any: no\nimplicit inactive: no\nimplicit active: auth_admin\n'
+        def res(code, text=''):
+            return subprocess.CompletedProcess([], code, text)
+        for codes, state in [([0], 'already_authorized'), ([2, 3], 'dismissed'), ([2, 1], 'denied'),
+                             ([2, 0, 0], 'freshness_unverified'), ([2, 0, 2], 'checked')]:
+            run = Mock(side_effect=[res(0, defaults), *map(res, codes)])
+            self.assertEqual(challenge(lambda: 30, run), state)
+            calls = [call.args[0] for call in run.call_args_list[1:]]
+            self.assertRegex(calls[0][-1], rf'^{os.getpid()},[0-9]+,{os.getuid()}$')
+            self.assertEqual(sum('--allow-user-interaction' in argv for argv in calls), int(len(codes)>1))
+        run = Mock(return_value=res(0, defaults.replace('auth_admin', 'auth_admin_keep')))
+        self.assertEqual(challenge(lambda: 60, run), 'policy_mismatch')
+        run.assert_called_once()
+        run = Mock(side_effect=[res(0, defaults), res(2), subprocess.TimeoutExpired('pkcheck', 2)])
+        self.assertEqual(challenge(lambda: 2, run), 'timed_out')

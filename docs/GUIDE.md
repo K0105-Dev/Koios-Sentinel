@@ -532,6 +532,36 @@ transaction fingerprint, including archive states and digests. Changed evidence 
 request. Use a new preview after invalidation. Denial skips the second probe.
 The decision records review only. No install, rollback or authentication runs.
 
+### Test Linux administrator authentication
+
+The Linux bundle includes `org.koios.sentinel.policy` for testing on a
+disposable desktop. The user installer does not register system policies.
+An administrator must first review the XML and register it with the test
+system's polkit authority. The policy denies inactive and non-session
+callers and requests administrator authentication for an active session.
+It uses [polkit's auth_admin setting](https://polkit.pages.freedesktop.org/polkit/polkit.8.html)
+without the retention option.
+
+After reviewing and approving an APT simulation, run
+`koios-sentinel auth-check REQUEST_ID FINGERPRINT` before the request
+expires. Read the target, reason and full plan on the controlling terminal.
+Press Enter to deny or type `Continue` to request a system authentication
+check. Never type a password in the Koios terminal. Only the desktop's
+own authentication agent should request it.
+
+The check consumes one attempt, even after dismissal or interruption.
+The terminal and agent steps each have a 60-second limit bounded by the
+review expiry. Koios repeats the simulation and checks pause controls.
+It rejects implicit authorization before the interaction and requires
+another challenge afterward. See the [pkcheck reference](https://polkit.pages.freedesktop.org/polkit/pkcheck.1.html)
+for the process identity and result codes. Local authorization rules can
+override defaults. A checked result does not prove that a password was
+typed. This exercise cannot execute an update or issue a reusable grant.
+
+Run `.venv/bin/python tests/polkit_acceptance.py` to check the policy
+with Bubblewrap, a private D-Bus and an isolated polkit daemon. This tests
+denial outside an active desktop session without prompting the owner.
+
 ### Verify installed versions after a reviewed update
 
 On Linux, open **Activity log → Reviewed updates** and select **Verify

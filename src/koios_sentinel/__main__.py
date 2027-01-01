@@ -107,6 +107,9 @@ def main(argv=None):
     quarantine.add_argument('--request', action='store_true', help='record a review-only request')
     definitions = commands.add_parser('definition-preview', help='review local ClamAV definition refresh scope')
     definitions.add_argument('--request', action='store_true', help='record a review-only request')
+    auth = commands.add_parser('auth-check', help='exercise polkit for one approved APT simulation without installation')
+    auth.add_argument('request_id')
+    auth.add_argument('fingerprint')
     verify = commands.add_parser('update-verify', help='compare installed versions with an approved APT simulation')
     verify.add_argument('request_id')
     update = commands.add_parser('update-preview', help='simulate one cached APT upgrade and its dependencies')
@@ -488,6 +491,11 @@ def main(argv=None):
             from .quarantine import quarantine_preview
             action = quarantine_preview(store, args.report_id, args.finding)
             print(json.dumps(policy.request(action) if args.request else policy.preview(action), indent=2))
+        elif args.command == 'auth-check':
+            from .auth_check import check, confirm_terminal
+            result = check(policy, args.request_id, args.fingerprint, confirm_terminal)
+            print(json.dumps(result, indent=2))
+            return 0 if result['state'] == 'checked' else 3
         elif args.command == 'update-verify':
             from .updates import verify_update
             result = verify_update(policy, args.request_id)

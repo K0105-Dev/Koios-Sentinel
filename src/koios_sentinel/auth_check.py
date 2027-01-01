@@ -1,0 +1,105 @@
+"""One-shot polkit readiness exercise. No privilege or authorization is granted by Koios."""
+from datetime import datetime, timezone
+import json
+import os
+from pathlib import Path
+import re
+import select
+import subprocess
+
+from .policy import Action
+from .scanner import utcnow
+from .updates import apt_preview
+
+ACTION = 'org.koios.sentinel.check-apt'
+
+
+def invoke(argv, timeout):
+    return subprocess.run(argv, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
+                          env={'LC_ALL': 'C', 'PATH': '/usr/bin:/bin'}, timeout=timeout, text=True)
+
+
+def challenge(remaining, run=invoke):
+    """Refuse implicit grants before and after the interactive check."""
+    try:
+        info = run(['/usr/bin/pkaction', '--verbose', '--action-id', ACTION], 5)
+        if info.returncode:
+            return 'policy_unavailable'
+        defaults = re.findall(r'^\s*implicit (any|inactive|active):[ \t]+(\S+)$', info.stdout, re.M)
+        if len(defaults) != 3 or dict(defaults) != {'any':'no', 'inactive':'no', 'active':'auth_admin'}:
+            return 'policy_mismatch'
+        # Field 22 follows the parenthesized comm, which may itself contain spaces or ')'.
+        start = int(Path('/proc/self/stat').read_text().rsplit(')', 1)[1].split()[19])
+        argv = ['/usr/bin/pkcheck', '--action-id', ACTION, '--process', f'{os.getpid()},{start},{os.getuid()}']
+        before = run(argv, 5).returncode
+        if before != 2:
+            return {0:'already_authorized', 1:'denied'}.get(before, 'unavailable')
+        timeout = min(60, remaining())
+        if timeout <= 0:
+            return 'expired'
+        code = run([*argv, '--allow-user-interaction'], timeout).returncode
+        if code:
+            return {1:'denied', 2:'agent_unavailable', 3:'dismissed'}.get(code, 'unavailable')
+        return 'checked' if run(argv, 5).returncode == 2 else 'freshness_unverified'
+    except subprocess.TimeoutExpired:
+        return 'timed_out'
+    except (OSError, UnicodeError, ValueError, IndexError):
+        return 'unavailable'
+
+
+def check(policy, request_id, fingerprint, confirm, authenticate=challenge, simulate=apt_preview):
+    controls = policy.scan_controls()
+    request = policy.get(request_id)
+    action = Action(**request['action'])
+    if (request['state'] != 'approved' or request['expired'] or request['level'] != 'administrative'
+            or request['fingerprint'] != fingerprint or action.fingerprint() != fingerprint
+            or action.operation != 'install_update' or action.parameters.get('adapter') != 'apt_simulation'
+            or action.parameters.get('simulation_only') is not True or controls()):
+        raise ValueError('Choose a current approved APT simulation with matching fingerprint and no pauses.')
+    def remaining():
+        return (datetime.fromisoformat(request['expires_at']) - datetime.now(timezone.utc)).total_seconds()
+
+    def valid(db):
+        row = db.execute('SELECT state,action,fingerprint,expires_at FROM action_requests WHERE id=?',
+                         (request_id,)).fetchone()
+        return (row == ('approved', action.canonical(), fingerprint, request['expires_at'])
+                and request['expires_at'] > utcnow() and not controls())
+
+    with policy.store.connect() as db:
+        db.execute('BEGIN IMMEDIATE')
+        if not valid(db) or db.execute("SELECT 1 FROM audit WHERE event='auth_check_started' AND request_id=?",
+                                       (request_id,)).fetchone():
+            raise ValueError('Check already attempted or no longer eligible. Create a new review.')
+        policy._audit(db, 'auth_check_started', request_id, dict(fingerprint=fingerprint))
+    outcome = 'cancelled'
+    try:
+        if simulate(action.target).fingerprint() != fingerprint:
+            outcome = 'changed'
+        elif not controls() and remaining() > 0 and confirm(request['action'], remaining()):
+            with policy.store.connect() as db:
+                eligible = valid(db)
+            if eligible:
+                outcome = authenticate(remaining)
+                if outcome == 'checked' and simulate(action.target).fingerprint() != fingerprint:
+                    outcome = 'changed'
+    except (ValueError, OSError):
+        outcome = 'unverified'
+    except (KeyboardInterrupt, EOFError):
+        outcome = 'cancelled'
+    with policy.store.connect() as db:
+        db.execute('BEGIN IMMEDIATE')
+        if not valid(db):
+            outcome = 'expired' if remaining() <= 0 else 'cancelled'
+        result = dict(state=outcome, executable=False, request_id=request_id, fingerprint=fingerprint)
+        policy._audit(db, 'auth_check_finished', request_id, result)
+    return result
+
+
+def confirm_terminal(action, seconds):
+    with open('/dev/tty', 'w') as output, open('/dev/tty', 'r') as input_stream:
+        print('Koios Sentinel administrator authentication test. No packages will be installed.', file=output)
+        print(json.dumps(action, indent=2, ensure_ascii=True), file=output)
+        print('Type Continue to test authentication or press Enter to deny. ', end='', flush=True, file=output)
+        if not select.select([input_stream], [], [], min(60, max(0, seconds)))[0]:
+            return False
+        return input_stream.readline().strip() == 'Continue'

@@ -852,3 +852,14 @@ and memory readings while the usable count remained one. The desktop was
 updated individually during that run and the scanner retained its PID.
 The full suite passed 240 Python and 37 browser tests. Alternate state
 directories omit live service readings.
+
+### One-shot Linux authentication exercise
+
+The CLI and offline Linux bundle include a non-executing polkit check for
+a current approved APT simulation. A private polkitd loaded the shipped
+policy and denied both non-session checks. The desktop has no registered
+Koios policy. No host password prompt or privileged change occurred.
+Mocked interactions covered repeated checks, cancellation, cached grants,
+timeout and changed plans. All 244 Python tests and Linux lifecycle checks
+passed. The installed CLI passed the isolated denial fixture. Live password
+prompts and a trusted privileged executor remain unverified.
