@@ -386,7 +386,13 @@ activation. Reads blocked inside the kernel and the bounded scanner version
 probe can delay a cancellation check.
 
 Broad scans exclude `/proc`, `/sys`, `/dev`, `/run`, the private state directory,
-and remote, pseudo or unrecognized mounted filesystems. The supported local
+and remote, pseudo or unrecognized mounted filesystems. On supported local
+filesystems the worker maps the private state directory through Linux bind
+mounts. A second mount of the directory or a subdirectory is excluded.
+When a parent directory is mounted elsewhere, its private subtree is
+excluded and public siblings remain eligible. The check covers mount
+aliases visible in the worker’s namespace. It cannot detect separate
+copies or hard links to individual files. The supported local
 filesystem list is explicit in `jobs.py`; tmpfs and unknown FUSE mounts are
 excluded. Excluded/unreadable paths count as coverage gaps, never as clean scan
 results. Mount evidence is checked repeatedly, but the filesystem is not a
@@ -399,6 +405,12 @@ It reserves no memory. Large scopes can still reach the cap. Koios writes
 the scanner file list incrementally and checks for cancellation every
 1,024 paths. If cancelled before ClamAV starts, the report lists the
 untouched scopes and the number of files discovered so far.
+
+Run `.venv/bin/python tests/weekly_root_acceptance.py` to check a complete
+disposable root on AC power. This uses Bubblewrap with a private mount
+namespace, a local ClamAV database and the system Python 3.14+. Only test
+files are eligible for scanning. The test verifies private bind exclusions,
+tmpfs and runtime exclusions, coverage accounting and duplicate prevention.
 
 To test cancellation on an AC-powered Linux system with Bubblewrap and
 local ClamAV definitions, run `.venv/bin/python tests/weekly_power_acceptance.py`.

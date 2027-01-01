@@ -1000,3 +1000,15 @@ bundle checks passed. A fresh wheel install passed the real ClamAV cancellation
 test using an isolated battery reading followed by physical AC. The desktop
 installation was updated. The optional weekly scheduler remains unconfigured.
 Physical unplugging and a whole-root scan remain unverified.
+
+### Private state aliases during root scans
+
+Before the fix, a disposable root scan’s inventory included a private marker
+through a bind mount. The packaged build now excludes direct, nested and
+parent aliases. ClamAV checked five public paths with zero findings and
+no scanner errors. The worker retained the exclusion gaps and declined a
+second run. This covered a complete disposable filesystem, not the owner’s
+full disk. Hard links and copies remain outside this mount check.
+
+All 257 Python tests, Linux bundle checks and packaged weekly power tests
+passed. The installed application was updated without enabling weekly jobs.

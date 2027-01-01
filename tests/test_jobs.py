@@ -181,6 +181,23 @@ class EligibilityTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             mount_exclusions(listing)
 
+    def test_private_bind_aliases_use_most_specific_filesystem_root(self):
+        listing = self.root / 'mountinfo'
+        listing.write_text('1 0 8:1 / / rw - ext4 disk rw\n'
+                           '2 1 8:2 /users /home rw - ext4 other rw\n'
+                           '3 1 8:2 /users/person /parent rw - ext4 other rw\n'
+                           '4 1 8:2 /users/person/state /other\\040name ro - ext4 other ro\n'
+                           '5 1 8:2 /users/person/state/reports /nested ro - ext4 other ro\n'
+                           '6 1 8:1 /users/person/state /different ro - ext4 disk ro\n'
+                           '7 1 8:2 /users/person/state-old /sibling ro - ext4 other ro\n')
+        excluded = mount_exclusions(listing, private='/home/person/state')
+        self.assertIn('/parent/state', excluded)
+        self.assertIn('/other name', excluded)
+        self.assertIn('/nested', excluded)
+        self.assertNotIn('/different', excluded)
+        self.assertNotIn('/sibling', excluded)
+        self.assertNotIn('/parent', excluded)
+
     def test_load_and_memory_evidence(self):
         with patch('koios_sentinel.jobs.os.sched_getaffinity', return_value={0, 1}), patch('koios_sentinel.jobs.os.getloadavg', return_value=(2, 0, 0)):
             self.assertEqual(resource_reason(), 'high_load')

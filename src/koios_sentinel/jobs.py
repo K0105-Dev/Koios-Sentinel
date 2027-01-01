@@ -57,7 +57,14 @@ def resource_reason():
     return None
 
 
-def mount_exclusions(path=Path('/proc/self/mountinfo')):
+def mount_path(value):
+    decoded = re.sub(r'\\([0-7]{3})', lambda m: chr(int(m[1], 8)), value)
+    if not decoded.startswith('/') or '\x00' in decoded or '..' in Path(decoded).parts:
+        raise ValueError('Invalid mount path')
+    return Path(decoded)
+
+
+def mount_exclusions(path=Path('/proc/self/mountinfo'), *, private=None):
     """Unknown, remote and pseudo filesystems are excluded, including nested mounts."""
     with Path(path).open() as source:
         text = source.read(4 * 1024 * 1024 + 1)
@@ -69,14 +76,34 @@ def mount_exclusions(path=Path('/proc/self/mountinfo')):
         fields, details = left.split(), right.split()
         if not separator or len(fields) < 6 or len(details) < 3:
             raise ValueError('Unrecognized mount listing')
-        target = re.sub(r'\\([0-7]{3})', lambda m: chr(int(m[1], 8)), fields[4])
-        if not target.startswith('/') or '\x00' in target:
-            raise ValueError('Invalid mount path')
-        mounts.append((target, details[0]))
+        target = mount_path(fields[4])
+        # Pseudo-filesystems can expose non-path roots such as socket:[id].
         if details[0] not in LOCAL_FILESYSTEMS:
-            excluded.add(target)
-    if not any(target == '/' for target, _ in mounts):
+            excluded.add(str(target))
+        else:
+            mounts.append((target, fields[2], mount_path(fields[3])))
+    if '/' in excluded:
+        return sorted(excluded)
+    if not any(target == Path('/') for target, _, _ in mounts):
         raise ValueError('Root mount unavailable')
+    if private is not None:
+        # Translate the state path into filesystem coordinates, then back
+        # through every bind mount of that device, including parent aliases.
+        private = Path(private).resolve()
+        excluded.add(str(private))
+        owners = [row for row in mounts if private.is_relative_to(row[0])]
+        depth = max(len(target.parts) for target, _, _ in owners)
+        for target, device, root in owners:
+            if len(target.parts) != depth:
+                continue
+            location = root / private.relative_to(target)
+            for alias, source, base in mounts:
+                if device != source:
+                    continue
+                if location.is_relative_to(base):
+                    excluded.add(str(alias / location.relative_to(base)))
+                elif base.is_relative_to(location):
+                    excluded.add(str(alias))
     return sorted(excluded)
 
 
@@ -89,9 +116,10 @@ def exclusive(path):
 
 class Jobs:
     def __init__(self, store, *, scanner=scan, power=ac_power, resources=resource_reason,
-                 mounts=mount_exclusions, clock=utcnow):
+                 mounts=None, clock=utcnow):
         self.store, self.scanner = store, scanner
-        self.power, self.resources, self.mounts, self.clock = power, resources, mounts, clock
+        self.power, self.resources, self.clock = power, resources, clock
+        self.mounts = mounts if mounts is not None else lambda: mount_exclusions(private=store.directory)
         self.cancel_requested = False
         self.policy = Policy(store)
         with store.connect() as db:
