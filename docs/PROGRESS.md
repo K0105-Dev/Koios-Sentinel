@@ -688,3 +688,15 @@ The replacement manager started the fixture scan in 0.26 seconds. One file
 was checked and the next restart produced no duplicate. All 207 Python and
 32 browser tests passed, along with Linux bundle and Windows ZIP fixture
 checks on Linux. Native Windows validation remains open.
+
+### Stop active Codex reviews
+
+Disabling cloud review, emergency stop and maintenance now invalidate the
+current claim in the same transaction as the control change. The worker
+checks before transmitting input and during execution. A cancelled report
+stays queued, with no provider cooldown. Stopping cannot recall sent data.
+
+All 209 Python tests and the Linux bundle lifecycle passed. After installing
+the wheel, all 17 review tests and the Bubblewrap isolation check passed.
+Cancellation used a local test process. Cloud review stayed disabled on the
+pilot. The live outage check above predates this worker change.

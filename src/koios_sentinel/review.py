@@ -8,6 +8,7 @@ import signal
 import sqlite3
 import subprocess
 import tempfile
+import time
 import uuid
 
 from .policy import Policy
@@ -148,7 +149,7 @@ class CodexReviewer:
         self.timeout = timeout
         self.offline = offline
 
-    def review(self, payload):
+    def review(self, payload, *, active=None):
         executable = codex_executable()
         # Keep the invocation outside the project and the private raw-report store.
         with tempfile.TemporaryDirectory(prefix='koios-review-') as temp:
@@ -159,15 +160,34 @@ class CodexReviewer:
             with tempfile.TemporaryFile() as errors:
                 try:
                     argv = isolated_command(executable, directory, self.offline)
+                    if active and not active():
+                        raise ReviewError('cancelled')
                     process = subprocess.Popen(argv,
                         stdin=subprocess.PIPE, stdout=subprocess.DEVNULL, stderr=errors,
                         cwd=directory, env=env, start_new_session=True)
                     try:
-                        process.communicate(prompt.encode(), timeout=self.timeout)
-                    except (subprocess.TimeoutExpired, KeyboardInterrupt):
-                        os.killpg(process.pid, signal.SIGKILL)
-                        process.wait()
-                        raise ReviewError('timed_out')
+                        deadline = time.monotonic() + self.timeout
+                        data = prompt.encode()
+                        while True:
+                            if active and not active():
+                                raise ReviewError('cancelled')
+                            remaining = deadline - time.monotonic()
+                            if remaining <= 0:
+                                raise ReviewError('timed_out')
+                            try:
+                                process.communicate(data, timeout=min(0.5, remaining))
+                                break
+                            except subprocess.TimeoutExpired:
+                                data = None  # communicate resumes the original input.
+                    finally:
+                        if process.poll() is None:
+                            try:
+                                os.killpg(process.pid, signal.SIGKILL)
+                            except ProcessLookupError:
+                                pass
+                            process.wait()
+                        if not process.stdin.closed:
+                            process.stdin.close()
                 except OSError as exc:
                     raise ReviewError('provider_unavailable') from exc
                 if process.returncode != 0:
@@ -207,6 +227,8 @@ class ReviewQueue:
         config = {'enabled': enabled, 'provider': 'codex', 'export_version': 1, 'changed_at': utcnow()}
         with self.store.connect() as db:
             db.execute('INSERT OR REPLACE INTO settings VALUES (?, ?)', ('cloud_review', json.dumps(config)))
+            if not enabled:
+                Policy.cancel_reviews(db)
             Policy._audit(db, 'cloud_review_configured', details=config)
 
     def status(self):
@@ -329,6 +351,12 @@ class ReviewQueue:
                               details={'report_id': report_id, 'provider': 'codex', 'error': error})
             return updated.rowcount == 1
 
+    def active(self, claim):
+        with self.store.connect() as db:
+            return db.execute("""SELECT 1 FROM reviews WHERE report_id = ?
+                AND state = 'reviewing' AND lease_token = ? AND lease_until > ?""",
+                (claim['report']['id'], claim['lease_token'], utcnow())).fetchone() is not None
+
     def run(self, provider=None, limit=1):
         provider = provider or CodexReviewer()
         outcomes = []
@@ -337,7 +365,10 @@ class ReviewQueue:
             if claim is None:
                 break
             try:
-                response = provider.review(claim['report'])
+                if isinstance(provider, CodexReviewer):
+                    response = provider.review(claim['report'], active=lambda: self.active(claim))
+                else:
+                    response = provider.review(claim['report'])
                 validate_response(response, claim['report']['id'])
                 saved = self.finish(claim, result=response)
                 outcomes.append({'report_id': claim['report']['id'], 'state': 'reviewed' if saved else 'superseded'})

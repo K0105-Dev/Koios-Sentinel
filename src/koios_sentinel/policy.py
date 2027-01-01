@@ -269,6 +269,12 @@ class Policy:
             return None
         return reason
 
+    @staticmethod
+    def cancel_reviews(db):
+        # The base schema predates leases. Changing state invalidates old
+        # callbacks even if the user immediately resumes and claims again.
+        db.execute("UPDATE reviews SET state = 'pending' WHERE state = 'reviewing'")
+
     def control(self, name, enabled, *, expected_epoch=None):
         if name not in ('emergency_stop', 'maintenance_mode') or type(enabled) is not bool:
             raise ValueError('Unsupported control')
@@ -281,6 +287,7 @@ class Policy:
                     raise ValueError('Pause state changed. Refresh before resuming.')
             db.execute('INSERT OR REPLACE INTO settings VALUES (?, ?)', (name, json.dumps(enabled)))
             if enabled:
+                self.cancel_reviews(db)
                 db.execute('INSERT OR REPLACE INTO settings VALUES (?, ?)',
                            (name + '_epoch', json.dumps(str(uuid.uuid4()))))
             if name == 'emergency_stop' and enabled:

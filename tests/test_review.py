@@ -4,6 +4,7 @@ import json
 import os
 from pathlib import Path
 import tempfile
+import time
 import unittest
 from unittest.mock import patch
 import uuid
@@ -11,6 +12,7 @@ import uuid
 from koios_sentinel.review import (CodexReviewer, ReviewError, ReviewQueue,
                                    codex_arguments, decode_response, validate_response)
 from koios_sentinel.store import Store
+from koios_sentinel.policy import Policy
 
 
 def report():
@@ -152,6 +154,41 @@ class ReviewTests(unittest.TestCase):
             self.store.set_setting(control, False)
         self.queue.configure(False)
         self.assertIsNone(self.queue.claim())
+
+    def test_pause_resume_rejects_old_results_without_backoff(self):
+        self.queue.configure(True)
+        policy = Policy(self.store)
+        for control in ('maintenance_mode', 'emergency_stop'):
+            claim = self.queue.claim()
+            policy.control(control, True)
+            policy.control(control, False)
+            self.assertFalse(self.queue.active(claim))
+            self.assertFalse(self.queue.finish(claim, result=response(self.report['id'])))
+            self.assertEqual(self.queue.items()[0]['state'], 'pending')
+            self.assertIsNone(self.queue.status()['retry_after'])
+
+    def test_disable_kills_running_reviewer_and_preserves_queue(self):
+        marker = self.root / 'running'
+        self.fake_codex(f"""import os, pathlib, sys, time
+sys.stdin.read()
+pathlib.Path({str(marker)!r}).write_text(str(os.getpid()))
+time.sleep(15)
+""")
+        self.queue.configure(True)
+        with ThreadPoolExecutor(max_workers=1) as executor:
+            job = executor.submit(self.queue.run, CodexReviewer(timeout=8))
+            deadline = time.monotonic() + 4
+            while not marker.exists() and time.monotonic() < deadline:
+                time.sleep(0.02)
+            self.assertTrue(marker.exists())
+            self.queue.configure(False)
+            self.assertEqual(job.result(timeout=3)[0]['state'], 'superseded')
+        with self.assertRaises(ProcessLookupError):
+            os.kill(int(marker.read_text()), 0)
+        self.assertIsNone(self.queue.status()['retry_after'])
+        self.assertEqual(self.queue.items()[0]['state'], 'pending')
+        self.queue.configure(True)
+        self.assertEqual(self.queue.claim()['report']['id'], self.report['id'])
 
     def test_invalid_output_never_becomes_reviewed(self):
         valid = response(self.report['id'])

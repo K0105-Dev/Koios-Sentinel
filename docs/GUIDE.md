@@ -149,7 +149,7 @@ koios-sentinel review queue
 koios-sentinel review disable
 ```
 
-Exported fields are report ID, timestamps, event type, status/severity, coverage counts, skipped/finding/error counts, and signature age/staleness. Raw filenames, signatures, scanner messages, files and credentials are excluded. The schema and instructions are included in manual exports. Enabling does not immediately upload anything; `review run` or the optional timer processes due reports. Disabling, maintenance mode or emergency stop blocks new claims; an already-started review may finish.
+Exported fields are report ID, timestamps, event type, status/severity, coverage counts, skipped/finding/error counts, and signature age/staleness. Raw filenames, signatures, scanner messages, files and credentials are excluded. The schema and instructions are included in manual exports. Enabling does not immediately upload anything; `review run` or the optional timer processes due reports. Disabling reviews, entering maintenance mode or pressing emergency stop returns any active report to the queue and blocks new claims. The local worker checks every half second and stops the Codex process when it sees cancellation. Late responses are discarded. Data already transmitted cannot be recalled.
 
 The dashboard review queue shows 25 entries per page. Filter by status to
 find older failures or completed reviews. The outstanding count includes
