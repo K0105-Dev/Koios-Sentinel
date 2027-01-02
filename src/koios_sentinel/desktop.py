@@ -5,13 +5,14 @@ from urllib.parse import quote
 import webbrowser
 
 from .tray import tray
+from .launcher import listener
 from .alerts import Alerts
 from .dashboard import DashboardServer
 
 
 def run_desktop(store, port=8765, with_tray=False):
     alerts = Alerts(store)
-    with DashboardServer(store, port) as server, tray(server, with_tray):
+    with DashboardServer(store, port) as server, tray(server, with_tray), listener(server):
         thread = Thread(target=server.serve_forever, daemon=True)
         thread.start()
         print('Local dashboard: ' + server.launch_url, flush=True)

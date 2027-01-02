@@ -18,8 +18,9 @@ with zipfile.ZipFile(archive, 'w', zipfile.ZIP_DEFLATED) as bundle:
     bundle.write(Path(__file__).with_name('install.ps1'), 'install.ps1')
     bundle.write(Path(__file__).with_name('dashboard.py'), 'dashboard.py')
     bundle.write(Path(__file__).with_name('popup.py'), 'popup.py')
+    bundle.write(Path(__file__).with_name('scan.ps1'), 'scan.ps1')
     source = repo / 'src/koios_sentinel'
-    for name in ('__init__', 'alerts', 'dashboard', 'defender', 'devices', 'policy', 'review', 'scanner', 'store'):
+    for name in ('__init__', 'alerts', 'dashboard', 'defender', 'devices', 'policy', 'review', 'scanner', 'scan_control', 'store'):
         bundle.write(source / (name + '.py'), 'koios_sentinel/' + name + '.py')
     for file in (source / 'web').rglob('*'):
         if file.is_file():

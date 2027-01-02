@@ -23,6 +23,37 @@ async function api(path, options={}) {
 }
 const eventNames = {vault_recovery:'File move recovery', defender: 'Microsoft Defender', incident: 'Application incident', health: 'Device health', inventory: 'Software inventory', watchdog: 'Worker watchdog', scan: 'Antivirus', integrity: 'File integrity', wazuh: 'Wazuh alerts', system_snapshot: 'System snapshot', monthly_review: 'Monthly review'};
 const date = value => new Date(value).toLocaleString();
+function ScanControls({status, refresh, service}) {
+  const {options, frequency, platform} = status.scan_control;
+  const [pending, setPending] = useState('');
+  const [notice, setNotice] = useState('');
+  const [busy, setBusy] = useState(false);
+  const disabled = busy || status.emergency_stop || status.maintenance_mode;
+  const labels = {daily:'Daily', twice_daily:'Twice a day', weekly:'Weekly'};
+  async function submit(action) {
+    setBusy(true); setNotice('');
+    try {
+      await api('scan-control', {method:'POST', body:JSON.stringify({action})});
+      setPending('');
+      setNotice(action === 'start' ? 'Scan requested. Check report history for results.' : 'Schedule saved.');
+      await refresh();
+    } catch (e) { setNotice(e.message); }
+    finally { setBusy(false); }
+  }
+  return <section className="panel queue-row" aria-label="Scan controls">
+    <div><strong>{platform === 'windows' ? 'Microsoft Defender scan' : 'Downloads and temporary folders'}</strong>
+      <p>{labels[frequency]}{service?.next_due && ' · Next scan ' + date(service.next_due)}</p>
+      <span role="status">{notice}</span></div>
+    <button disabled={disabled || service?.state === 'running'} onClick={() => submit('start')}>
+      {service?.state === 'running' ? 'Scanning…' : 'Scan now'}</button>
+    <label>Scan frequency <select disabled={disabled} value={pending || frequency}
+      onChange={event => {setPending(event.target.value); setNotice('');}}>
+      {options.map(key => <option key={key} value={key}>{labels[key]}</option>)}
+    </select></label>
+    <button disabled={disabled || !pending || pending === frequency} onClick={() => submit(pending)}>Save schedule</button>
+  </section>;
+}
+
 function Badge({value}) { return <span className={'badge ' + value}>{value}</span>; }
 function Empty({children}) { return <div className="empty">{children}</div>; }
 
@@ -247,6 +278,7 @@ function App() {
       {tab === 'ask' && data && <Ask data={data} api={api} inspect={inspect} clearReport={() => setSelected(null)}/>}
       {tab !== 'devices' && tab !== 'ask' && <>
       {(data?.status.emergency_stop || data?.status.maintenance_mode) && <div className="notice">{data.status.emergency_stop ? 'Emergency stop is active.' : 'Maintenance mode is active.'} New scans are paused. Existing reports remain available.</div>}
+      {tab === 'scans' && data?.status.scan_control && <ScanControls status={data.status} refresh={refresh} service={data.jobs.pilot?.service}/>}
       {data?.status.pause_ids && <ObservationControls status={data.status} refresh={refresh}/>}
       {data?.status.defender_controls && <DefenderControls stopped={data.status.emergency_stop} refresh={refresh}/>}
       <section className="metrics" aria-label="Overview">

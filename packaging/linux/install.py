@@ -84,6 +84,36 @@ class Install:
                 raise ValueError(f'Existing file at {path}')
         return links
 
+    def shortcut(self):
+        desktop = self.home / 'Desktop'
+        if not self.offline and shutil.which('xdg-user-dir'):
+            configured = subprocess.check_output(['xdg-user-dir', 'DESKTOP'], text=True).strip()
+            if configured and Path(configured).is_absolute():
+                desktop = Path(configured)
+        path = desktop / 'Koios Sentinel.desktop'
+        binary = self.home / '.local/bin/koios-sentinel'
+        escaped = str(binary).replace('%', '%%')
+        for char in ('\\', '"', '$', '`'):
+            escaped = escaped.replace(char, '\\' + char)
+        escaped = escaped.replace('\\', '\\\\')
+        entry = ('[Desktop Entry]\nType=Application\nName=Koios Sentinel\n'
+                 'Comment=Open the dashboard and manage scans\nIcon=security-high\n'
+                 f'Exec="{escaped}" open-dashboard\nTerminal=false\n')
+        return path, entry.encode()
+
+    def add_shortcut(self):
+        path, content = self.shortcut()
+        path.parent.mkdir(parents=True, exist_ok=True)
+        if path.is_symlink() or (path.exists() and (not path.is_file() or path.read_bytes() != content)):
+            raise ValueError(f'Existing desktop launcher at {path}')
+        if path.exists():
+            path.chmod(0o700)
+            return None
+        with path.open('xb') as out:
+            out.write(content)
+        path.chmod(0o700)
+        return path
+
     def stage(self):
         verify()
         release = self.base / ('release-' + uuid.uuid4().hex)
@@ -117,6 +147,9 @@ class Install:
                     path.parent.mkdir(parents=True, exist_ok=True)
                     path.symlink_to(source)
                     created.append(path)
+            shortcut = self.add_shortcut()
+            if shortcut:
+                created.append(shortcut)
             switch(self.active, release)
             self.ctl('daemon-reload')
             self.ctl('start', *TIMERS)
@@ -164,6 +197,9 @@ class Install:
                 links = self.links(old)
                 self.ctl('stop', *TIMERS)
                 self.ctl('stop', DESKTOP, *(unit.replace('.timer', '.service') for unit in TIMERS))
+                shortcut, content = self.shortcut()
+                if not shortcut.is_symlink() and shortcut.is_file() and shortcut.read_bytes() == content:
+                    shortcut.unlink()
                 for path in links:
                     path.unlink(missing_ok=True)
                 for link in (self.active, self.previous):

@@ -8,6 +8,7 @@ from threading import Lock
 from urllib.parse import parse_qsl, unquote, urlsplit
 
 from .alerts import Alerts
+from .scan_control import manage
 from .devices import devices, snapshot, unique_fields
 from .policy import CONTROLS, Policy
 from .review import ReviewQueue
@@ -96,6 +97,7 @@ class Handler(BaseHTTPRequestHandler):
                 epochs = {key: flags.get(key + '_epoch', 'legacy') for key in ('emergency_stop', 'maintenance_mode')
                           if flags.get(key)} if self.server.defender_state is None else None
                 self.send_body(200, {'mode': 'observation', 'defender_controls': self.server.defender_state is not None,
+                    'scan_control': manage(self.server),
                     'software_review': review_summary(store) if self.server.defender_state is None else None,
                     'diagnostics_available': self.server.defender_state is None,
                     'emergency_stop': ((self.server.defender_state / 'stopped').exists()
@@ -190,7 +192,8 @@ class Handler(BaseHTTPRequestHandler):
         device = path in ('/api/devices/export', '/api/devices/import', '/api/devices/forget')
         decline = path == '/api/requests/decline' and self.server.defender_state is None
         label = path == '/api/finding-label' and self.server.defender_state is None
-        if not label and not decline and not device and not linux_control and not control and not diagnose and not preview and not path.startswith('/api/alerts/'):
+        scan = path == '/api/scan-control'
+        if not scan and not label and not decline and not device and not linux_control and not control and not diagnose and not preview and not path.startswith('/api/alerts/'):
             self.send_body(405, {'error': 'No host-changing endpoint is available'})
             return
         if self.headers.get('Content-Type') != 'application/json' or self.headers.get('Transfer-Encoding'):
@@ -203,6 +206,21 @@ class Handler(BaseHTTPRequestHandler):
                 return
             self.connection.settimeout(5)
             body = json.loads(self.rfile.read(length), object_pairs_hook=unique_fields)
+            if scan:
+                if not isinstance(body, dict) or set(body) != {'action'} or body['action'] == 'status':
+                    raise ValueError('Choose one scan control')
+                with self.server.control_lock:
+                    state = self.server.defender_state
+                    paused = ((state / 'stopped').exists() if state is not None else
+                              any(self.server.store.setting(k, False) for k in ('maintenance_mode', 'emergency_stop')))
+                    if paused:
+                        self.send_body(409, {'error': 'Resume observation before managing scans.'})
+                        return
+                    result = manage(self.server, body['action'])
+                    if not result:
+                        raise ValueError('Installed scan task unavailable')
+                    self.send_body(200, result)
+                return
             if label:
                 from .pilot import label_finding
                 if not isinstance(body, dict) or set(body) != {'report_id','finding','label','revision'}:

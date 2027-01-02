@@ -7,6 +7,8 @@ $principal = [Security.Principal.WindowsPrincipal]::new($identity)
 if ($principal.IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)) {
     throw 'Run from a non-elevated desktop session'
 }
+$desktop = [Environment]::GetFolderPath('DesktopDirectory')
+$shell = New-Object -ComObject WScript.Shell
 $name = 'Koios Sentinel ' + $identity.User.Value
 $root = Join-Path $env:LOCALAPPDATA 'Koios Sentinel'
 $bin = Join-Path $root 'bin'
@@ -25,7 +27,45 @@ if ($task) {
 if ((Test-Path -LiteralPath $bin) -and !(Test-Path -LiteralPath $marker -PathType Leaf)) {
     throw 'Existing directory is unmanaged'
 }
+$viewer = Join-Path $bin 'viewer'
+$link = Join-Path $desktop 'Koios Sentinel.lnk'
+$arguments = '-B "' + (Join-Path $viewer 'dashboard.py') + '"'
+$owned = $false
+if (Test-Path -LiteralPath $link) {
+    $existing = $shell.CreateShortcut($link)
+    $owned = $existing.Arguments -eq $arguments -and $existing.Description -eq 'Koios Sentinel dashboard'
+    if (!$owned -and $Operation -eq 'install') { throw 'Existing desktop shortcut is unmanaged' }
+}
+$manifest = Join-Path $bin 'viewer-files.txt'
+if ((Test-Path -LiteralPath $viewer) -and !(Test-Path -LiteralPath $manifest -PathType Leaf)) {
+    throw 'Existing viewer is unmanaged'
+}
+function Remove-KoiosViewer {
+    if (Test-Path -LiteralPath $manifest) {
+        foreach ($relative in (Get-Content -LiteralPath $manifest)) {
+            if ($relative -notmatch '^[a-zA-Z0-9_.\-/\\]+$' -or $relative.Contains('..') -or [IO.Path]::IsPathRooted($relative)) {
+                throw 'Invalid viewer file'
+            }
+            $file = Join-Path $viewer $relative
+            if (Test-Path -LiteralPath $file -PathType Leaf) { Remove-Item -LiteralPath $file }
+        }
+        Remove-Item -LiteralPath $manifest
+        foreach ($dir in @('koios_sentinel/web/assets','koios_sentinel/web','koios_sentinel','')) {
+            $folder = Join-Path $viewer $dir
+            if ((Test-Path -LiteralPath $folder) -and !(Get-ChildItem -LiteralPath $folder -Force)) {
+                [IO.Directory]::Delete($folder)
+            }
+        }
+    }
+}
+if ($Operation -eq 'install') {
+    $python = (Get-Command python.exe -CommandType Application | Select-Object -First 1).Source
+    & $python -I -S -c "import sys; sys.exit(sys.version_info < (3,14))"
+    if ($LASTEXITCODE) { throw 'Install Python 3.14 or later for the dashboard' }
+}
 if ($Operation -eq 'remove') {
+    if ($owned) { Remove-Item -LiteralPath $link }
+    Remove-KoiosViewer
     if ($task) { Unregister-ScheduledTask -TaskName $name -TaskPath '\' -Confirm:$false }
     foreach ($file in @($exe,$previous,$previousHash,$marker)) {
         if (Test-Path -LiteralPath $file -PathType Leaf) { Remove-Item -LiteralPath $file -Force:($file -eq $marker) }
@@ -81,3 +121,21 @@ try {
 } finally {
     if (Test-Path -LiteralPath $stage) { Remove-Item -LiteralPath $stage }
 }
+Remove-KoiosViewer
+$files = @('dashboard.py','popup.py','scan.ps1')
+$files += Get-ChildItem -LiteralPath (Join-Path $PSScriptRoot 'koios_sentinel') -File -Recurse |
+    Where-Object { $_.Extension -in '.py','.html','.css','.js','.txt' } |
+    ForEach-Object { $_.FullName.Substring($PSScriptRoot.Length + 1) }
+New-Item -ItemType File -Path $manifest | Out-Null
+foreach ($relative in $files) {
+    $destination = Join-Path $viewer $relative
+    [IO.Directory]::CreateDirectory([IO.Path]::GetDirectoryName($destination)) | Out-Null
+    [IO.File]::Copy((Join-Path $PSScriptRoot $relative),$destination)
+    Add-Content -LiteralPath $manifest -Value $relative -Encoding UTF8
+}
+$shortcut = $shell.CreateShortcut($link)
+$shortcut.TargetPath = $python
+$shortcut.Arguments = $arguments
+$shortcut.WorkingDirectory = $viewer
+$shortcut.Description = 'Koios Sentinel dashboard'
+$shortcut.Save()

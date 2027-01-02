@@ -754,6 +754,15 @@ and run `python3 install.py install` in the extracted directory as the
 desktop user. Installation uses the bundled wheel offline. The checksums
 detect corruption but do not authenticate the distribution source.
 
+Open **Koios Sentinel** on your desktop to start or reopen the dashboard.
+Some desktop environments ask you to allow launching the first time.
+Under **Report history**, choose **Scan now** to request a scan of Downloads,
+`/tmp` and `/var/tmp`. Choose **Scan frequency** and **Save schedule** for
+daily at midnight, twice daily at midnight and noon, or weekly on Monday
+at midnight. The timer adds up to 15 minutes of jitter. Changing the
+frequency affects only this scan. A weekly schedule can leave gaps in
+the seven-day pilot. The separate weekly filesystem job is unchanged.
+
 The installer starts the desktop and daily scan, inventory, incident, health
 and watchdog timers. It links the XFCE login entry. Weekly scans, monthly
 baselines and cloud review require separate configuration. Existing unmanaged
@@ -771,9 +780,15 @@ archive in dist contains a Windows worker, payload checksum and PowerShell
 installer. It has been cross-built on Linux. Windows runtime validation remains
 outstanding. Use a disposable Windows test account for acceptance.
 
+Install Python 3.14 with `python.exe` on PATH for the desktop viewer.
 From the extracted directory in a non-elevated Windows PowerShell session,
 run `./install.ps1 install`. The installer registers a limited interactive
-daily task for 09:00 with missed-start catch-up. Repeating installation stages
+daily task for 09:00 with missed-start catch-up. Open the **Koios Sentinel**
+desktop shortcut to view reports and request a Defender scan with **Scan now**.
+Keep the console open during use. **Scan frequency** and **Save schedule**
+select daily or Monday at 09:00. The controls require access to the installed
+task and permission to run the bundled PowerShell script.
+Repeating installation stages
 a replacement and records a checksum of the binary being replaced.
 `./install.ps1 rollback` verifies that backup before restoring it. A missing
 or mismatched checksum blocks rollback, including older unchecked backups.

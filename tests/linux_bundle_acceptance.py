@@ -27,6 +27,11 @@ with tempfile.TemporaryDirectory() as tmp:
     current = base / 'current'
     unit = home / '.config/systemd/user/koios-sentinel.timer'
     run('install')
+    shortcut = home / 'Desktop/Koios Sentinel.desktop'
+    assert shortcut.stat().st_mode & 0o100
+    assert f'Exec="{worker}" open-dashboard' in shortcut.read_text()
+    assert 'token=' not in shortcut.read_text()
+    subprocess.run(['desktop-file-validate', shortcut], check=True)
     original = current.resolve(strict=True)
     assert unit.is_file() and worker.is_file()
     assert (current / 'koios-service').is_file()
@@ -44,6 +49,7 @@ with tempfile.TemporaryDirectory() as tmp:
     assert unit.read_text() == 'unrelated content'
     unit.unlink()
     run('remove')
+    assert not shortcut.exists()
     assert not worker.is_symlink() and not original.exists() and not updated.exists()
     assert (state / 'sentinel.sqlite3').is_file()
     (installer.parent / 'koios-service').write_bytes(b'corrupt')

@@ -40,6 +40,22 @@ class DashboardTests(unittest.TestCase):
         with response:
             return response.status, response.read(), response.headers
 
+    def test_scan_control_requires_session_and_respects_pauses(self):
+        def post(action, auth=True, **extra):
+            return self.request('/api/scan-control', method='POST', auth=auth,
+                headers={'Content-Type':'application/json'},
+                data=json.dumps(dict(action=action) | extra).encode())[0]
+        self.assertEqual(post('start', False), 401)
+        self.assertEqual(post('start', path='/'), 400)
+        self.assertEqual(post('other'), 400)
+        self.assertEqual(post('start'), 400)  # isolated store
+        self.store.set_setting('maintenance_mode', True)
+        self.assertEqual(post('weekly'), 409)
+        self.assertEqual(post('start'), 409)
+        self.server.defender_state = self.store.directory
+        (self.store.directory / 'stopped').touch()
+        self.assertEqual(post('start'), 409)
+
     def test_review_page_validation(self):
         self.assertEqual(self.request('/api/review-page', auth=False)[0], 401)
         for query in ('page=0', 'page=-1', 'page=5&page=6', 'state=invalid', 'limit=999', 'page='):

@@ -178,6 +178,7 @@ def main(argv=None):
     release = wazuh_commands.add_parser('release', help='release a preservation hold after owner review')
     release.add_argument('id')
     release.add_argument('--reason', required=True)
+    commands.add_parser('open-dashboard', help='open the installed desktop dashboard')
     desktop = commands.add_parser('desktop', help='run dashboard and interactive desktop alerts')
     desktop.add_argument('--tray', action='store_true', help='show GTK 3 tray controls')
     desktop.add_argument('--port', type=positive, default=8765)
@@ -333,6 +334,9 @@ def main(argv=None):
             if args.system_command in ('collect', 'check'):
                 return 2 if result['status'] != 'completed' else 1 if result['findings'] else 0
             return 0
+        if args.command == 'open-dashboard':
+            from .launcher import launch
+            return launch()
         if args.command == 'desktop':
             from .desktop import run_desktop
             run_desktop(store, args.port, args.tray)

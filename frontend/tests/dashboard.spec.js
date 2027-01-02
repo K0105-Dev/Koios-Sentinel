@@ -738,4 +738,33 @@ test('reviewed definitions distinguish serial advancement from freshness', async
   await panel.getByText('Check definitions').click();
   await expect(panel).toContainText('Database serial advanced · 60h old · Older than 48 hours');
   await expect(panel).toContainText('Installed · ClamAV 1/124/new');
+  await expect(page.getByRole('button',{name:'Refresh',exact:true})).toBeEnabled();
+});
+
+test('desktop scan controls submit only explicit scan and schedule choices', async ({page}) => {
+  let frequency = 'daily';
+  const actions = [];
+  await page.route('**/api/status', async route => {
+    const response = await route.fetch();
+    const status = await response.json();
+    status.maintenance_mode = false; status.emergency_stop = false;
+    status.scan_control = {frequency, options:['daily','twice_daily','weekly'], platform:'linux'};
+    await route.fulfill({response,json:status});
+  });
+  await page.route('**/api/scan-control', async route => {
+    const {action} = route.request().postDataJSON();
+    actions.push(action);
+    if (action !== 'start') frequency = action;
+    await route.fulfill({json:{frequency}});
+  });
+  await page.goto('/#token=fixture-session');
+  const panel = page.getByRole('region',{name:'Scan controls'});
+  await panel.getByRole('button',{name:'Scan now'}).click();
+  await expect(panel).toContainText('Scan requested');
+  await panel.getByLabel('Scan frequency').selectOption('weekly');
+  expect(actions).toEqual(['start']);
+  await panel.getByRole('button',{name:'Save schedule'}).click();
+  await expect(panel).toContainText('Schedule saved');
+  await expect(panel.getByLabel('Scan frequency')).toHaveValue('weekly');
+  expect(actions).toEqual(['start','weekly']);
 });
