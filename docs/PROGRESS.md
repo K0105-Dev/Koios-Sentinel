@@ -1079,3 +1079,17 @@ its web assets, denied an unauthenticated status request and accepted the
 private session. The packaged viewer import and host-built worker tests
 passed. The real Windows Task Scheduler, shortcut launch and Defender scan
 still require Windows acceptance.
+
+### Separate scheduled and manual scan evidence
+
+The live systemd test reproduced a manual start carrying an earlier
+timer trigger while the timer remained active. The scheduled unit now
+refuses direct starts. The dashboard uses a separate manual unit with
+the same scan scope, resource limits and shared scan lock. New daily
+entries require a matching timer trigger and service cgroup. Earlier
+service reports remain visible with their original eligibility.
+
+A disposable timer and its retry both supplied scheduled evidence.
+Manual activations with the timer active and stopped were both excluded.
+The Linux bundle upgraded and rolled back across the unit layout change.
+All 271 Python tests and eight targeted browser checks passed.

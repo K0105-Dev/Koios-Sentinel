@@ -163,7 +163,7 @@ export function Pilot({pilot, inspect}) {
   const runningDay = service?.state === 'running' ? service.started?.slice(0,10) : null;
   return <section className="panel" aria-label="Daily pilot evidence">
     <div className="panel-heading"><h2>{pilot.observed_days} of 7 days with a usable scan</h2></div>
-    <p>Only daily service runs count. A partial scan counts if the final attempt checked files and was not deferred.
+    <p>New entries require a timer trigger. Scan now does not count. A partial scan counts if the final attempt checked files and was not deferred.
       Retries stay with the day the run began.</p>
     <p>These results do not enable automatic changes.</p>
     {service === null && <p>Daily service status unavailable.</p>}
@@ -211,6 +211,7 @@ export function Pilot({pilot, inspect}) {
       {runs.map((attempts, index) => <div key={attempts[0].id}>
         {attempts.map((a,i) => <div className="pilot-attempt" key={a.id}>
           <div><strong>Run {index+1} · {i ? 'Retry' : 'First attempt'} · {a.deferred ? 'Deferred' : a.status}</strong>
+            {a.timer_confirmed === false && <small>Earlier service report · timer trigger was not recorded</small>}
             <p>{a.checked} / {a.discovered} files checked · {a.gaps} gaps · {a.errors} errors · {a.findings} findings</p>
             {a.gaps > 0 && a.gap_counts && <small>{Object.entries(a.gap_counts)
               .map(([reason, count]) => reason + ' ' + count).join(' · ')}</small>}

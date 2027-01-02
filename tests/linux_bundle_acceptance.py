@@ -32,15 +32,21 @@ with tempfile.TemporaryDirectory() as tmp:
     assert f'Exec="{worker}" open-dashboard' in shortcut.read_text()
     assert 'token=' not in shortcut.read_text()
     subprocess.run(['desktop-file-validate', shortcut], check=True)
+    manual = unit.with_name('koios-sentinel-manual.service')
+    assert manual.is_file() and 'RefuseManualStart=yes' in unit.with_suffix('.service').read_text()
     original = current.resolve(strict=True)
+    # Simulate the older unit layout before exercising upgrade and rollback.
+    manual.unlink()
+    (original / 'systemd' / manual.name).unlink()
     assert unit.is_file() and worker.is_file()
     assert (current / 'koios-service').is_file()
     subprocess.run([worker, '--state-dir', state, 'stop'], check=True)
     run('install')
+    assert manual.is_file()
     updated = current.resolve(strict=True)
     assert updated != original and (base / 'previous').resolve() == original
     run('rollback')
-    assert current.resolve(strict=True) == original
+    assert current.resolve(strict=True) == original and not manual.is_symlink()
     status = json.loads(subprocess.check_output([worker, '--state-dir', state, 'status']))
     assert status['emergency_stop'] and not status['cloud_review_enabled']
     unit.unlink()

@@ -7,18 +7,28 @@ from pathlib import Path
 import re
 
 
-def daily_context(scanner, scopes):
-    """Identify our daily service independently of its command-line arguments."""
+def timer_invocation(unit):
+    """Require both the service cgroup and its matching systemd timer trigger."""
+    if os.environ.get('TRIGGER_UNIT') != unit + '.timer':
+        return None
+    if not re.fullmatch(r'[1-9][0-9]{0,19}', os.environ.get('TRIGGER_TIMER_REALTIME_USEC', '')):
+        return None
     invocation = os.environ.get('INVOCATION_ID', '')
-    expected = {str(Path.home() / 'Downloads'), '/tmp', '/var/tmp'}
-    if scanner != 'clamscan' or set(scopes) != expected or not re.fullmatch('[a-f0-9]{32}', invocation):
+    if not re.fullmatch('[a-f0-9]{32}', invocation):
         return None
     try:
         for line in Path('/proc/self/cgroup').read_text().splitlines():
-            if line.startswith('0::/') and line.endswith('/koios-sentinel.service'):
+            if line.startswith('0::/') and line.endswith('/' + unit + '.service'):
                 return invocation, Path('/sys/fs/cgroup') / line[4:]
     except OSError:
         pass
+    return None
+
+
+def daily_context(scanner, scopes):
+    expected = {str(Path.home() / 'Downloads'), '/tmp', '/var/tmp'}
+    if scanner == 'clamscan' and set(scopes) == expected:
+        return timer_invocation('koios-sentinel')
     return None
 
 
@@ -26,7 +36,7 @@ def annotate(report, context):
     if not context:
         return
     invocation, group = context
-    report.update(job='daily_scan', invocation=invocation)
+    report.update(job='daily_scan', invocation=invocation, trigger='timer')
     metrics = {'cpu_usec': None, 'memory_peak_bytes': None}
     try:
         cpu = dict(line.split() for line in (group / 'cpu.stat').read_text().splitlines())
@@ -127,6 +137,7 @@ def pilot(store, today=None):
             day = datetime.fromisoformat(r['started_at']).astimezone().date().isoformat()
             run = runs.setdefault(r['invocation'], {'day': day, 'attempts': []})
             run['attempts'].append({
+                'timer_confirmed': r.get('trigger') == 'timer',
                 'id': r['id'], 'status': r['status'], 'checked': r['files_scanned'],
                 'discovered': r['files_discovered'], 'gaps': len(r['skipped']),
                 'gap_counts': dict(Counter(gap_label(item['reason']) for item in r['skipped']).most_common()),

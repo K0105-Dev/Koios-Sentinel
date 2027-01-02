@@ -39,7 +39,16 @@ class PilotTests(unittest.TestCase):
             read.return_value = '0::/app/koios-sentinel.service'
             self.assertIsNone(daily_context('custom', scope))
             self.assertIsNone(daily_context('clamscan', ['/tmp']))
-            self.assertEqual(daily_context('clamscan', scope)[1], Path('/sys/fs/cgroup/app/koios-sentinel.service'))
+            with patch.dict('os.environ', TRIGGER_UNIT='', TRIGGER_TIMER_REALTIME_USEC=''):
+                self.assertIsNone(daily_context('clamscan', scope))
+            with patch.dict('os.environ', TRIGGER_UNIT='other.timer', TRIGGER_TIMER_REALTIME_USEC='1234'):
+                self.assertIsNone(daily_context('clamscan', scope))
+            with patch.dict('os.environ', TRIGGER_UNIT='koios-sentinel.timer', TRIGGER_TIMER_REALTIME_USEC='0'):
+                self.assertIsNone(daily_context('clamscan', scope))
+            with patch.dict('os.environ', TRIGGER_UNIT='koios-sentinel.timer', TRIGGER_TIMER_REALTIME_USEC='1234'):
+                self.assertEqual(daily_context('clamscan', scope)[1], Path('/sys/fs/cgroup/app/koios-sentinel.service'))
+                read.return_value = '0::/app/terminal.scope'
+                self.assertIsNone(daily_context('clamscan', scope))
 
     def test_attempts_midnight_retries_and_privacy(self):
         with tempfile.TemporaryDirectory() as temp:
@@ -74,6 +83,7 @@ class PilotTests(unittest.TestCase):
                 'Excluded or unsupported': 1, 'Other': 1})
             attempts = summary['days']['2026-12-29'][0]
             self.assertEqual(len(attempts), 2)
+            self.assertTrue(all(a['timer_confirmed'] for a in attempts))
             self.assertEqual(attempts[-1]['usage'], {'cpu_usec': 2345, 'memory_peak_bytes': None})
             self.assertNotIn('private-name', json.dumps(summary))
             self.assertNotIn('invocation', redacted(result))

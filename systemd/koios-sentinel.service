@@ -1,4 +1,5 @@
 [Unit]
+RefuseManualStart=yes
 Description=Koios Sentinel daily observation scan
 
 [Service]

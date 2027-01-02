@@ -37,14 +37,21 @@ python3 -m venv ~/.local/share/koios-sentinel/venv
 ~/.local/share/koios-sentinel/venv/bin/python -m pip install .
 mkdir -p ~/.local/state/koios-sentinel ~/.config/systemd/user
 chmod 700 ~/.local/state/koios-sentinel
-cp systemd/koios-sentinel.{service,timer} ~/.config/systemd/user/
+cp systemd/koios-sentinel.{service,timer} systemd/koios-sentinel-manual.service ~/.config/systemd/user/
 systemctl --user daemon-reload
 systemctl --user enable --now koios-sentinel.timer
 systemctl --user list-timers koios-sentinel.timer
 ```
 
 Open **Daily pilot** in the Linux dashboard or run `koios-sentinel pilot`
-to review the last seven local dates. The final attempt must check at least
+to review the last seven local dates. New pilot entries require the scan
+service cgroup, matching timer name and systemd timer trigger timestamp.
+Manual starts, including **Scan now**, still appear in report history.
+If the manager omits trigger evidence, that run does not count toward the
+pilot. Earlier daily service records retain their original eligibility and
+are labeled when the trigger was not recorded.
+
+The final attempt must check at least
 one file without failing or deferring. Incomplete scans can count, so inspect
 coverage gaps separately. Retries stay with the starting day. Service CPU and
 peak memory are cumulative for the invocation. Missing dates can predate
@@ -65,7 +72,7 @@ service readings.
 The service's default state directory is fixed to match its writable sandbox path. The timer uses `Persistent=true`: when the user systemd manager starts again, one missed activation is caught up, with up to 15 minutes of random delay. This does not replay every missed day. User services normally start at login; boot-time operation without login requires a separately configured user manager. The timer does not prove the seven-day pilot has passed.
 
 ```sh
-systemctl --user start koios-sentinel.service
+systemctl --user start koios-sentinel-manual.service
 journalctl --user -u koios-sentinel.service
 systemctl --user disable --now koios-sentinel.timer
 ```

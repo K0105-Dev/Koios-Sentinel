@@ -8,6 +8,7 @@ import tempfile
 CALENDAR = {'daily': 'daily', 'twice_daily': '*-*-* 00,12:00:00', 'weekly': 'weekly'}
 TIMER = 'koios-sentinel.timer'
 SERVICE = 'koios-sentinel.service'
+MANUAL = 'koios-sentinel-manual.service'
 
 
 def config(choice):
@@ -68,8 +69,13 @@ def linux(action, home, run):
         return timer_state(ctl('show', '--property=' + fields, TIMER).stdout, expected)
 
     state = inspect(frequency)
+    manual = (units / MANUAL).is_file()
+    running = manual and ctl('show', '--property=ActiveState', '--value', MANUAL).stdout.strip() in (
+        'activating', 'active', 'deactivating')
     if action == 'start':
-        ctl('start', '--no-block', SERVICE)
+        if not manual or running:
+            raise ValueError('Manual scan service is missing or busy')
+        ctl('start', '--no-block', MANUAL)
     elif action in CALENDAR:
         if state != 'active':
             raise ValueError('Existing timer is inactive or independently configured')
@@ -85,7 +91,8 @@ def linux(action, home, run):
             ctl('restart', TIMER)
             raise
         frequency = action
-    return dict(frequency=frequency if state == 'active' else None, timer_state=state,
+    return dict(manual_available=manual, manual_running=running,
+                frequency=frequency if state == 'active' else None, timer_state=state,
                 options=list(CALENDAR) if state == 'active' else [], platform='linux')
 
 

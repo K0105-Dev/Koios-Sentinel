@@ -14,6 +14,7 @@ BUNDLE = Path(__file__).resolve().parent
 TIMERS = ['koios-sentinel' + suffix + '.timer' for suffix in
           ('', '-inventory', '-incidents', '-health', '-watchdog')]
 DESKTOP = 'koios-sentinel-desktop.service'
+MANUAL = 'koios-sentinel-manual.service'
 
 
 def verify():
@@ -138,10 +139,17 @@ class Install:
 
     def activate(self, release, old):
         links = self.links(release)
-        if old and self.links(old) != links:
+        existing = self.links(old) if old else {}
+        if old and (existing.items() ^ links.items()) - {(self.units / MANUAL, self.active / 'systemd' / MANUAL)}:
             raise ValueError('Unit layout changed. Remove the old installation before installing this release.')
         created = []
+        removed = {}
         try:
+            for path in existing.keys() - links.keys():
+                if path.is_symlink():
+                    self.ctl('stop', MANUAL)
+                    path.unlink()
+                    removed[path] = existing[path]
             for path, source in links.items():
                 if not path.is_symlink():
                     path.parent.mkdir(parents=True, exist_ok=True)
@@ -167,6 +175,8 @@ class Install:
                 self.active.unlink(missing_ok=True)
             for path in created:
                 path.unlink(missing_ok=True)
+            for path, source in removed.items():
+                path.symlink_to(source)
             self.ctl('daemon-reload')
             if old:
                 self.ctl('restart', DESKTOP)
@@ -196,6 +206,8 @@ class Install:
             elif old:
                 links = self.links(old)
                 self.ctl('stop', *TIMERS)
+                if self.units / MANUAL in links:
+                    self.ctl('stop', MANUAL)
                 self.ctl('stop', DESKTOP, *(unit.replace('.timer', '.service') for unit in TIMERS))
                 shortcut, content = self.shortcut()
                 if not shortcut.is_symlink() and shortcut.is_file() and shortcut.read_bytes() == content:

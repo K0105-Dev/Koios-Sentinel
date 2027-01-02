@@ -39,8 +39,13 @@ class DesktopTests(unittest.TestCase):
             def control(action):
                 return scan_control.linux(action, home, run)
             self.assertEqual(control('status')['frequency'], 'daily')
+            with self.assertRaisesRegex(ValueError, 'missing'):
+                control('start')
+            manual = units / scan_control.MANUAL
+            manual.touch()
             control('start')
-            self.assertEqual(run.call_args.args[0][-3:], ['start','--no-block','koios-sentinel.service'])
+            manual.unlink()
+            self.assertEqual(run.call_args.args[0][-3:], ['start','--no-block','koios-sentinel-manual.service'])
             run.side_effect = [daily, None, None, weekly]
             control('weekly')
             run.side_effect = None

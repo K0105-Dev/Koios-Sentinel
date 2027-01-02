@@ -25,6 +25,7 @@ const eventNames = {vault_recovery:'File move recovery', defender: 'Microsoft De
 const date = value => new Date(value).toLocaleString();
 function ScanControls({status, refresh, service}) {
   const {options, frequency, platform, timer_state} = status.scan_control;
+  const running = status.scan_control.manual_running || service?.state === 'running';
   const scheduleNotice = {inactive:'Scan timer is inactive.', not_enabled:'Scan timer is not enabled at login.',
     custom:'Custom scan schedule detected.', unverified:'Scan schedule could not be verified.'}[timer_state];
   const [pending, setPending] = useState('');
@@ -46,8 +47,9 @@ function ScanControls({status, refresh, service}) {
     <div><strong>{platform === 'windows' ? 'Microsoft Defender scan' : 'Downloads and temporary folders'}</strong>
       <p>{scheduleNotice || labels[frequency]}{service?.next_due && ' · Next scan ' + date(service.next_due)}</p>
       <span role="status">{notice}</span></div>
-    <button disabled={disabled || service?.state === 'running'} onClick={() => submit('start')}>
-      {service?.state === 'running' ? 'Scanning…' : 'Scan now'}</button>
+    <button disabled={disabled || running || status.scan_control.manual_available === false} onClick={() => submit('start')}>
+      {running ? 'Scanning…' : 'Scan now'}</button>
+    {status.scan_control.manual_available === false && <small>Install the manual scan service to use Scan now.</small>}
     {options.length > 0 ? <>
     <label>Scan frequency <select disabled={disabled} value={pending || frequency}
       onChange={event => {setPending(event.target.value); setNotice('');}}>
