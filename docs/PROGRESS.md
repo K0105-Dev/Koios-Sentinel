@@ -1049,3 +1049,13 @@ A fresh review passed. Offline checks distinguished the original installation
 from the exact reviewed commit after the test updated its disposable runtime.
 The review path has no installation authority. Dependencies, permission
 changes, trust and rollback still require separate evaluation.
+
+### Offline Flatpak recovery drill
+
+A temporary runtime was upgraded and restored with Flatpak 1.18.6 and
+OSTree 2026.7. Both workers exited before recording completion. The journal
+recorded separate decisions and the deployed file and commit were checked
+after each exit. Recovery succeeded with the original repository unavailable
+and the old commit absent from the installation cache. The negative checks
+rejected a damaged snapshot and deployment drift. Live rollback remains
+disabled.

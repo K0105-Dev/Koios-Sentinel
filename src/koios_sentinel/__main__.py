@@ -84,6 +84,7 @@ def main(argv=None):
     commands.add_parser('inventory', help='record installed packages and cached update offers')
     commands.add_parser('watchdog', help='check scheduled workers for failures and inactivity')
     commands.add_parser('definition-drill', help='test offline ClamAV database replacement and rollback in private copies')
+    commands.add_parser('flatpak-drill', help='test interrupted updates and offline restoration in a temporary Flatpak installation')
     commands.add_parser('package-drill', help='test isolated dpkg upgrade and rollback using Bubblewrap')
     commands.add_parser('recovery-drill', help='interrupt and restore a disposable fixture in isolated state')
     commands.add_parser('pilot-drill', help='run disposable recovery checks and record local pilot evidence')
@@ -222,6 +223,10 @@ def main(argv=None):
     try:
         if args.command == 'definition-drill':
             from .definition_drill import drill
+            print(json.dumps(drill(), indent=2))
+            return 0
+        if args.command == 'flatpak-drill':
+            from .flatpak_drill import drill
             print(json.dumps(drill(), indent=2))
             return 0
         if args.command == 'package-drill':

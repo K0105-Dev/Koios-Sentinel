@@ -31,6 +31,8 @@ class RecoveryTests(unittest.TestCase):
         identifier = self.approved()
         with self.assertRaises(ValueError):
             self.journal.claim_drill(identifier, rollback=True)
+        with self.assertRaises(ValueError):
+            self.journal.claim_drill(identifier, original='unrelated')
         def attempt(_):
             try:
                 self.journal.claim_drill(identifier)

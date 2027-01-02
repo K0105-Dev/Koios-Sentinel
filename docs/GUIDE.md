@@ -744,6 +744,26 @@ returns the audit sequence and verification results before removing its
 temporary workspace. It never accepts a host file target or alters live
 approval and stop state. This tests file replacement recovery only.
 
+## Disposable Flatpak rollback
+
+With Flatpak and the OSTree CLI installed, run `koios-sentinel flatpak-drill`.
+Koios builds two versions of a file-only runtime in a temporary home. It
+backs up the original commit in a separate OSTree archive and checks its
+integrity and payload. Each worker exits after deployment and before
+recording completion. Koios reopens the journal and reads the deployed
+commit and file contents before deciding what happened.
+
+The drill takes its local source repository offline and checks that the
+original commit is absent from the installation cache. A separate synthetic
+decision permits recovery from the archive. The JSON output includes the
+two commits and the temporary audit log. Run
+`.venv/bin/python tests/flatpak_drill_acceptance.py` to also check detection
+of a damaged archive and an unexpected deployment.
+
+This drill accepts no paths or package names. It covers a disposable user
+runtime only. It cannot establish recovery for real applications, user data,
+permission changes, dependency updates or interruptions inside Flatpak.
+
 ## Disposable Debian package rollback
 
 Run `koios-sentinel package-drill` on a merged-/usr Debian system with

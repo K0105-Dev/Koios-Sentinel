@@ -38,13 +38,17 @@ class Journal:
                 phase TEXT NOT NULL, updated TEXT NOT NULL, evidence TEXT NOT NULL)''')
 
     def claim_drill(self, identifier, rollback=False, original=None, archives=None, previous=None, unpack=False):
+        if rollback != bool(original):
+            raise ValueError('Invalid drill direction')
         if archives is None:
             action = fixture_action(rollback, original)
         else:
             from .package_drill import package_action
             action = package_action(archives, original, previous, unpack)
-            if rollback != bool(original):
-                raise ValueError('Invalid package drill direction')
+        self._claim_fixture(identifier, action, original)
+
+    def _claim_fixture(self, identifier, action, original):
+        rollback = bool(original)
         with self.store.connect() as db:
             db.execute('BEGIN IMMEDIATE')
             if db.execute("""SELECT 1 FROM settings WHERE key IN ('emergency_stop','maintenance_mode')
