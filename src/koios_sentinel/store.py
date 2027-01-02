@@ -139,6 +139,8 @@ def redacted(report):
         if report['event_type'] == 'inventory':
             result['package_counts'] = {key: report['package_counts'][key] for key in (
                 'installed', 'review_required', 'updater_unverified', 'update_unknown', 'no_cached_offer')}
+            if 'flatpak_no_offer' in report['package_counts']:
+                result['package_counts']['flatpak_no_offer'] = report['package_counts']['flatpak_no_offer']
             if 'snap_no_offer' in report['package_counts']:
                 result['package_counts']['snap_no_offer'] = report['package_counts']['snap_no_offer']
         if report['event_type'] == 'wazuh':

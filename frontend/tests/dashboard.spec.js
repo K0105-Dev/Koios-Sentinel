@@ -629,6 +629,8 @@ test('software review links to the inventory and filters changed offers', async 
       report.offer_outcomes = {snap:{previous:'2026-12-30T10:00:00Z',
         rows:[{name:'snap-fixture',offered:'1',offered_revision:'41',installed:'1',
           installed_revision:'41',state:'matched'}]}};
+      report.packages.flatpak = [{name:'flatpak-fixture',installation:'user',origin:'remote',
+        arch:'x86_64',branch:'stable',candidate_commit:'123456abcdef',state:'review_required'}];
       report.snap_offer_count = 1;
       report.packages.snap = [{name:'snap-fixture',revision:'41',version:'1',state:'review_required',
         candidate:'2',candidate_revision:'42',classification:'unclassified'}];
@@ -657,6 +659,10 @@ test('software review links to the inventory and filters changed offers', async 
   await page.getByLabel('Update status').selectOption('review_required');
   await page.getByLabel('Search packages').fill('snap-fixture');
   await expect(table).toContainText('2 (rev 42)');
+  await expect(table.getByRole('button')).toHaveCount(0);
+  await page.getByLabel('Search packages').fill('flatpak-fixture');
+  await expect(table).toContainText('flatpak · user · remote');
+  await expect(table).toContainText('123456abcdef');
   await expect(table.getByRole('button')).toHaveCount(0);
 });
 

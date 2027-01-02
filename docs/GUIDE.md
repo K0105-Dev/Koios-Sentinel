@@ -486,6 +486,15 @@ establish whether an update is available.
 Standalone software, repository freshness and missing backends remain explicit
 gaps. No update installation or restart is performed.
 
+**Optional Flatpak checks** are off by default. Use
+`koios-sentinel flatpak-checks on` to allow manual and scheduled inventories
+to contact configured remotes. Use `status` to inspect the setting or `off`
+to disable it. Koios runs [Flatpak remote-ls](https://docs.flatpak.org/en/latest/flatpak-command-reference.html#flatpak-remote-ls)
+with `--updates` separately for user and default system installations.
+Named installations and ambiguous results retain unknown status. A missing
+offer does not establish freshness. The dashboard shows the reported commit
+for review. No Flatpak offer is eligible for automatic installation.
+
 **Optional Snap Store checks** are off by default. Run
 `koios-sentinel snap-checks on` to let manual and scheduled inventories
 use `snap refresh --list`. The system Snap client may share installed

@@ -17,7 +17,7 @@ class InventoryTests(unittest.TestCase):
             '/usr/bin/dpkg-query': 'private\t1\tinstall ok installed\nother\t2\tdeinstall ok config-files',
             'apt': 'Listing...\nprivate/now 1 amd64 [installed,upgradable to: 2]\nother/now 3 all [installed,local]',
             'snap': 'Name Version Rev Tracking Publisher Notes\nsecret 2 14 stable pub -',
-            'flatpak': 'personal\t1\tstable\tuser',
+            'flatpak': 'personal\t1\tstable\tuser\tx86_64\tprivate-origin',
         }
 
     def run_inventory(self):
@@ -26,6 +26,12 @@ class InventoryTests(unittest.TestCase):
                 self.assertEqual(argv, ['/usr/bin/snap', 'refresh', '--list'])
                 self.assertEqual(kwargs, dict(merge_errors=True))
                 raw = self.outputs['offers']
+            elif argv[0] == '/usr/bin/flatpak':
+                self.assertEqual(argv[1], 'remote-ls')
+                self.assertIn(argv[2], ('--user', '--system'))
+                self.assertEqual(argv[3:], ['--updates', '--all', '--columns=application,arch,branch,origin,commit'])
+                self.assertEqual(kwargs, dict(merge_errors=True))
+                raw = self.outputs[argv[2]]
             elif argv[:2] == ['snap', 'changes']:
                 self.assertEqual(argv, ['snap', 'changes', '--abs-time'])
                 raw = self.outputs.get('history')
@@ -47,6 +53,34 @@ class InventoryTests(unittest.TestCase):
             self.assertNotIn(name, json.dumps(summary))
         with self.store.connect() as db:
             self.assertEqual(db.execute('SELECT state FROM reviews').fetchone()[0], 'pending')
+
+    def test_flatpak_remote_checks_are_optional_and_separate(self):
+        self.assertEqual(self.run_inventory()['packages']['flatpak'][0]['state'], 'update_unknown')
+        self.outputs['flatpak'] += '\n' + self.outputs['flatpak'].replace('user', 'system')
+        self.store.set_setting('flatpak_checks', True)
+        self.outputs['--user'] = 'personal\tx86_64\tstable\tprivate-origin\t123456abcdef'
+        self.outputs['--system'] = ''
+        report = self.run_inventory()
+        user, system = report['packages']['flatpak']
+        self.assertEqual(user['candidate_commit'], '123456abcdef')
+        self.assertEqual(user['classification'], 'unclassified')
+        self.assertEqual(system['state'], 'flatpak_no_offer')
+        self.assertEqual(report['package_counts']['review_required'], 2)
+        summary = redacted(report)
+        self.assertEqual(summary['package_counts']['flatpak_no_offer'], 1)
+        for private in ('personal', 'private-origin', '123456abcdef'):
+            self.assertNotIn(private, json.dumps(summary))
+
+    def test_flatpak_partial_or_ambiguous_results_stay_unknown(self):
+        self.store.set_setting('flatpak_checks', True)
+        offer = 'personal\tx86_64\tstable\tprivate-origin\t123456abcdef'
+        for raw in (None, offer.replace('stable', 'beta'), offer.replace('private-origin', 'other'),
+                    offer + '\n' + offer, offer + '\nwarning', offer[:-1]):
+            with self.subTest(raw=raw):
+                self.outputs['--user'] = raw
+                report = self.run_inventory()
+                self.assertEqual(report['packages']['flatpak'][0]['state'], 'update_unknown')
+                self.assertIn('flatpak_offers_user', [s['path'] for s in report['skipped']])
 
     def test_snap_checks_are_opt_in_and_separate_from_apt(self):
         from koios_sentinel.inventory import review_summary

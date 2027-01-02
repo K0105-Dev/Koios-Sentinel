@@ -2,6 +2,7 @@ import React, {useState, useRef} from 'react';
 
 const states = {
   review_required: 'Needs review', updater_unverified: 'Updater unverified',
+  flatpak_no_offer: 'No Flatpak offer returned',
   snap_no_offer: 'No Snap offer returned', update_unknown: 'Update status unknown', no_cached_offer: 'No cached offer'
 };
 
@@ -63,8 +64,9 @@ export function Inventory({report, api, stopped}) {
   const [filter, setFilter] = useState(report.package_counts.review_required ? 'review_required' : '');
   const rows = Object.entries(report.packages).flatMap(([source, packages]) => packages
     .filter(p => (!filter || p.state === filter || (filter === 'changed' && p.changed_offer)) && p.name.toLowerCase().includes(query.trim().toLowerCase()))
-    .map(p => [p.name, source, p.architecture || p.branch || p.revision, p.version,
-      p.candidate_revision ? p.candidate + ' (rev ' + p.candidate_revision + ')' : p.candidate, states[p.state], p.classification, p.restart,
+    .map(p => [p.name, source === 'flatpak' ? [source, p.installation, p.origin].filter(Boolean).join(' · ') : source,
+      p.arch ? [p.arch, p.branch].join(' / ') : p.architecture || p.branch || p.revision, p.version,
+      p.candidate_revision ? p.candidate + ' (rev ' + p.candidate_revision + ')' : p.candidate_commit || p.candidate, states[p.state], p.classification, p.restart,
       source === 'apt' && p.state === 'review_required' ?
         <button disabled={!!pending || stopped} aria-label={'Preview ' + p.name} onClick={() => simulate(p.name)}>Preview</button> : '—']));
   return <section aria-label="Software evidence">

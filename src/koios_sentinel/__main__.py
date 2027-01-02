@@ -77,6 +77,8 @@ def main(argv=None):
     modes.add_parser('status')
     commands.add_parser('failed-services', help='observe failed user services once')
     commands.add_parser('health', help='sample device sensors and application resources')
+    flatpak_checks = commands.add_parser('flatpak-checks', help='allow Flatpak remote checks during inventory')
+    flatpak_checks.add_argument('mode', choices=('on', 'off', 'status'))
     snap_checks = commands.add_parser('snap-checks', help='allow Snap Store offer checks during inventory')
     snap_checks.add_argument('mode', choices=('on', 'off', 'status'))
     commands.add_parser('inventory', help='record installed packages and cached update offers')
@@ -256,10 +258,11 @@ def main(argv=None):
                 result['unverified'] += recent['unverified']
             print(json.dumps(result, indent=2))
             return 1 if result.get('unverified') else 0
-        if args.command == 'snap-checks':
+        if args.command in ('snap-checks', 'flatpak-checks'):
+            key = args.command.replace('-', '_')
             if args.mode != 'status':
-                store.set_setting('snap_checks', args.mode == 'on')
-            print(json.dumps({'snap_checks': store.setting('snap_checks', False)}))
+                store.set_setting(key, args.mode == 'on')
+            print(json.dumps({key: store.setting(key, False)}))
             return 0
         if args.command in ('inventory', 'health'):
             if args.command == 'health':

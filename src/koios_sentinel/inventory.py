@@ -148,17 +148,63 @@ def snap_changes(text):
 
 def flatpak_rows(text):
     for line in text.splitlines():
-        name, version, branch, installation = line.split('\t')
+        name, version, branch, installation, arch, origin = line.split('\t')
         if not name or not installation:
             raise ValueError
         yield dict(name=name, version=version or None, branch=branch,
-                   installation=installation, state='update_unknown')
+                   installation=installation, arch=arch, origin=origin, state='update_unknown')
+
+
+def check_flatpak_offers(store, report, runner):
+    from .policy import Policy
+    paused = Policy(store).scan_controls()
+    rows = report['packages']['flatpak']
+    counts = report['package_counts']
+    report['limitations'].append('Flatpak offers depend on available remote metadata. Freshness is unknown.')
+    for installation in sorted({row['installation'] for row in rows}):
+        if paused():
+            raise InterruptedError('Inventory paused by local controls')
+        scope = 'flatpak_offers_' + installation
+        report['scope'].append(scope)
+        report['coverage']['discovered'] += 1
+        group = [row for row in rows if row['installation'] == installation]
+        try:
+            if installation not in ('user', 'system') or store.setting('flatpak_checks', False) is not True:
+                raise ValueError
+            known = {(r['name'], r['arch'], r['branch'], r['origin']): r for r in group}
+            if len(known) != len(group) or any(not all(key) for key in known):
+                raise ValueError
+            result = runner(['/usr/bin/flatpak', 'remote-ls', '--' + installation, '--updates', '--all',
+                             '--columns=application,arch,branch,origin,commit'], merge_errors=True)
+            if paused():
+                raise InterruptedError('Inventory paused by local controls')
+            if not result['ok'] or store.setting('flatpak_checks', False) is not True:
+                raise ValueError
+            offers = {}
+            for line in result['text'].splitlines():
+                *fields, commit = line.split('\t')
+                key = tuple(fields)
+                if key not in known or key in offers or not re.fullmatch('[0-9a-f]{12,64}', commit):
+                    raise ValueError
+                offers[key] = commit
+        except ValueError:
+            report['skipped'].append(dict(path=scope, reason='Flatpak offers unavailable or unrecognized'))
+            continue
+        report['coverage']['checked'] += 1
+        for key, row in known.items():
+            if key in offers:
+                row.update(state='review_required', candidate_commit=offers[key],
+                           classification='unclassified', restart='unknown')
+            else:
+                row['state'] = 'flatpak_no_offer'
+            counts['update_unknown'] -= 1
+            counts[row['state']] = counts.get(row['state'], 0) + 1
 
 
 BACKENDS = {
     'apt': (['apt', 'list', '--installed'], apt_rows),
     'snap': (['snap', 'list'], snap_rows),
-    'flatpak': (['flatpak', 'list', '--columns=application,version,branch,installation'], flatpak_rows),
+    'flatpak': (['flatpak', 'list', '--all', '--columns=application,version,branch,installation,arch,origin'], flatpak_rows),
 }
 
 
@@ -266,6 +312,8 @@ def collect(store, runner=command, marker=Path('/run/reboot-required')):
             counts[row['state']] += 1
         if backend == 'snap' and rows and store.setting('snap_checks', False) is True:
             check_snap_offers(store, report, runner)
+        elif backend == 'flatpak' and rows and store.setting('flatpak_checks', False) is True:
+            check_flatpak_offers(store, report, runner)
         elif backend != 'apt' and rows:
             report['skipped'].append(dict(path=backend, reason='Installed versions only. Update availability unknown.'))
     if report['packages'].get('snap'):
