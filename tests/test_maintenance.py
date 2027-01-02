@@ -69,11 +69,42 @@ class MaintenanceTests(unittest.TestCase):
         self.assertEqual(self.jobs.run()['reason'], 'battery')
 
     def test_invalid_names_and_unknown_results(self):
-        for names in ([], ['--bad'], ['app;exit']):
+        for names in ([], ['--bad'], ['app;exit'], ['flatpak:other:app/id/x86_64/stable'],
+                      ['flatpak:user:runtime/id/../stable'], ['flatpak:user:app/id/x86_64/--bad']):
             with self.assertRaises(ValueError):
                 configure(self.jobs, names)
         result = plan(self.jobs, self.job, lambda: None, Mock(side_effect=ValueError()))
         self.assertEqual(result['state'], 'incomplete')
+
+    def test_flatpak_checks_require_opt_in_and_recent_inventory(self):
+        from koios_sentinel.maintenance import latest_plan
+        name = 'flatpak:user:app/org.example.Editor/x86_64/stable'
+        store = self.jobs.store
+        row = dict(installation='user', name='org.example.Editor', arch='x86_64', branch='stable',
+                   state='flatpak_no_offer', active_commit='a'*12, origin='fixture')
+        report = dict(event_type='inventory', flatpak_checked={'user':True}, packages={'flatpak':[row]})
+        def save(identifier, stamp):
+            with store.connect() as db:
+                db.execute('INSERT INTO reports VALUES (?,?,?,?,?)', (identifier, stamp, 'completed',
+                           'normal', json.dumps(dict(report, id=identifier))))
+        def check():
+            job, = configure(self.jobs, [name])['jobs']
+            plan(self.jobs, job, lambda: None, Mock(side_effect=AssertionError('Unexpected APT simulation')))
+            return latest_plan(store)['results'][0]['state']
+        with patch('koios_sentinel.maintenance.command') as local:
+            save('old', '2026-12-28T00:00:00+00:00')
+            store.set_setting('flatpak_checks', True)
+            self.assertEqual(check(), 'unverified')
+            save('recent', self.jobs.clock())
+            store.set_setting('flatpak_checks', False)
+            self.assertEqual(check(), 'unverified')
+            local.assert_not_called()
+            store.set_setting('flatpak_checks', True)
+            local.return_value = dict(ok=True, text=name.split(':',2)[2] + ' fixture ' + 'a'*64)
+            self.assertEqual(check(), 'no_inventory_offer')
+            self.assertEqual(local.call_args.args[0][1], 'info')
+            local.return_value = dict(ok=True, text=name.split(':',2)[2] + ' fixture ' + 'b'*64)
+            self.assertEqual(check(), 'unverified')
 
     def test_weekly_review_rechecks_and_rejects_superseded_results(self):
         from koios_sentinel.maintenance import latest_plan, queue_plan

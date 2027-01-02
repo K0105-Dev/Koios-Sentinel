@@ -212,7 +212,7 @@ def main(argv=None):
     job_commands = jobs.add_subparsers(dest='job_command', required=True)
     configure = job_commands.add_parser('configure-weekly', help='enable a due weekly scan for explicit scope (default: local filesystem)')
     configure.add_argument('folders', nargs='*', default=['/'])
-    planning = job_commands.add_parser('plan-updates', help='schedule idle weekly APT simulations only')
+    planning = job_commands.add_parser('plan-updates', help='schedule read-only weekly APT and Flatpak checks')
     planning.add_argument('packages', nargs='+')
     for name in ('status', 'run', 'disable-weekly', 'disable-planning'):
         job_commands.add_parser(name)

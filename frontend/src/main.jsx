@@ -299,8 +299,8 @@ function App() {
             <Badge value={w.state}/></div>)}
         </section>}
       {data?.jobs.jobs.length > 0 && <section className="panel" aria-label="Scheduled scans"><div className="panel-heading"><h2>Scheduled work</h2><span>Local observation</span></div>
-        {data.jobs.jobs.map(job => <div className="queue-row" key={job.name}><div><strong>{job.name === 'weekly_update_plan' ? 'Weekly APT planning' : 'Weekly filesystem scan'}</strong><p>{job.enabled ? 'Due: ' + date(job.next_due) : 'Schedule disabled'}{job.reason && ' · ' + job.reason.replaceAll('_', ' ')}</p><small>{job.name === 'weekly_update_plan' ?
-          'Simulates updates after ten idle minutes. See Activity log for results. No installation.' :
+        {data.jobs.jobs.map(job => <div className="queue-row" key={job.name}><div><strong>{job.name === 'weekly_update_plan' ? 'Weekly update planning' : 'Weekly filesystem scan'}</strong><p>{job.enabled ? 'Due: ' + date(job.next_due) : 'Schedule disabled'}{job.reason && ' · ' + job.reason.replaceAll('_', ' ')}</p><small>{job.name === 'weekly_update_plan' ?
+          'Checks selected updates after ten idle minutes. See Activity log for results. No installation.' :
           'Runs on verified external power with load and memory checks.'} Deferred work remains due.</small></div><Badge value={job.enabled ? job.state : 'disabled'}/></div>)}
       </section>}
       {data?.alerts.length > 0 && <section className="panel" aria-label="Active alerts"><div className="panel-heading"><h2>Alerts</h2><span>{data.alerts.length} to review</span></div>

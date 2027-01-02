@@ -9,6 +9,8 @@ import time
 from unittest.mock import patch
 
 from koios_sentinel.inventory import collect
+from koios_sentinel.jobs import Jobs
+from koios_sentinel.maintenance import configure, plan, latest_plan, queue_plan
 from koios_sentinel.policy import Policy
 from koios_sentinel.updates import flatpak_preview, verify_update, reviewed_updates
 from koios_sentinel.store import Store, redacted
@@ -89,7 +91,18 @@ def main():
         time.sleep(1)
         publish('3')
         assert decide(stale) == 'invalidated'
-        current = request_review(inventory())
+        inventory()
+        jobs = Jobs(store, resources=lambda: None)
+        name = 'flatpak:user:' + row['flatpak_ref']
+        job, = configure(jobs, [name])['jobs']
+        with patch('koios_sentinel.maintenance.flatpak_preview',
+                   side_effect=lambda *args: flatpak_preview(*args, runner=runner)):
+            assert plan(jobs, job, idle=lambda: None)['state'] == 'completed'
+            weekly = latest_plan(store)
+            item, = weekly['results']
+            assert item['state'] == 'review_required' and policy.open_requests()['total'] == 0
+            queued = queue_plan(policy, weekly['sequence'], name, item['preview']['fingerprint'])
+            current = queued['id'], queued['fingerprint']
         assert decide(current) == 'approved'
         store.set_setting('flatpak_checks', False)
         assert reviewed_updates(store, 1)['total'] == 1
@@ -97,7 +110,7 @@ def main():
         flatpak('update', '--user', '--noninteractive', target)
         assert verify_update(policy, current[0], runner)['verified']
         assert outcome() == 'matched'
-        print('Flatpak fixture passed: no offer, review, changed offer invalidated, fresh review, offline full commit match')
+        print('Flatpak fixture passed: no offer, review, changed offer invalidated, weekly review, offline full commit match')
 
 
 if __name__ == '__main__':

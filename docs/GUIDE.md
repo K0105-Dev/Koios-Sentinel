@@ -439,7 +439,7 @@ authority is granted by enabling this observation schedule.
 
 ## Weekly idle update planning
 
-On Linux, select one to ten Debian packages for read-only APT simulations.
+On Linux, select one to ten Debian packages or Flatpak references for review.
 For example, these commands schedule a check of the acl package, run any
 due jobs and display the current schedule.
 
@@ -448,6 +448,23 @@ koios-sentinel jobs plan-updates acl
 koios-sentinel jobs run
 koios-sentinel jobs status
 ```
+
+For a mixed plan, include the installation and full Flatpak reference
+from a local inventory. For example, if you have the user installation
+of Firefox on x86-64, run the following command.
+
+```sh
+koios-sentinel jobs plan-updates acl flatpak:user:app/org.mozilla.firefox/x86_64/stable
+```
+
+Each command replaces the selection. Use `system` for the default system
+installation and `runtime` for a runtime. Scheduling leaves the separate
+[Flatpak remote check setting](#daily-software-inventory) unchanged.
+Flatpak planning requires that setting and a successful check for the
+installation in the latest inventory, collected within 48 hours.
+Missing, stale or conflicting evidence leaves the entry unverified.
+An entry with no offer describes the inventory at collection time.
+For an offer, Koios checks the full installed and remote commit IDs again.
 
 Planning shares the optional jobs timer described above. If you have
 installed the timer and want periodic checks, use
@@ -464,12 +481,13 @@ simulations. Completed passes are due again the next Monday at 00:00 UTC.
 Open **Activity log → Weekly update plan** to see which packages need review,
 have no cached upgrade or could not be verified. Choose **Review** for one
 package to inspect the dependency list, recovery evidence and restart risks.
-**Queue for review** repeats the simulation and creates a pending five-minute
+**Queue for review** rechecks the selected offer and creates a pending five-minute
 request only if the fingerprint still matches. Reconfiguring or disabling
 planning retires the displayed plan. Prior evidence stays in the activity
 log until normal retention expires.
 An incomplete pass indicates at least one unverified package. The worker
-does not refresh repositories, approve changes or install packages.
+uses cached APT metadata and can query opted-in Flatpak remotes. It cannot
+approve changes or install packages.
 Automatic installation of routine updates remains unavailable.
 
 ## Daily software inventory

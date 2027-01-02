@@ -276,12 +276,13 @@ function QueueReview({preview, api}) {
     setError('');
     const body = {report_id:preview.report_id, sequence:preview.sequence, fingerprint:preview.fingerprint};
     const flatpak = preview.action.parameters.adapter === 'flatpak_review';
-    if (flatpak) {
+    if (preview.sequence) body.package = preview.scope;
+    else if (flatpak) {
       body.ref = preview.action.target;
       body.installation = preview.action.parameters.installation;
     } else if (!preview.freshclam) body.package = preview.action.target;
     try {
-      setResult(await api(flatpak ? 'flatpak-request' : preview.sequence ? 'weekly-request' : 'update-request', {method:'POST',body:JSON.stringify(body)}));
+      setResult(await api(preview.sequence ? 'weekly-request' : flatpak ? 'flatpak-request' : 'update-request', {method:'POST',body:JSON.stringify(body)}));
     } catch (e) { setError(e.message); }
     finally { setBusy(false); }
   }
@@ -366,16 +367,16 @@ export function WeeklyPlan({plan, api}) {
   const [selected, setSelected] = useState(null);
   return <section className="panel" aria-label="Weekly update plan">
     <div className="panel-heading"><h2>Weekly update plan</h2><span>{new Date(plan.recorded).toLocaleString()}</span></div>
-    <p>These simulations use cached APT metadata. Queueing a plan checks all proposed changes again.</p>
+    <p>APT uses cached metadata. Flatpak checks use recent inventory and configured remotes. Queueing rechecks the selected offer.</p>
     {plan.results.map(item => <div key={item.package}>
       <div className="queue-row">
         <strong>{item.package}</strong>
         {item.state === 'review_required' ?
           <button onClick={() => setSelected(item.package)}>Review {item.package}</button> :
-          <span>{item.state === 'no_cached_offer' ? 'No cached upgrade' : 'Could not verify upgrade'}</span>}
+          <span>{item.state === 'no_cached_offer' ? 'No cached upgrade' : item.state === 'no_inventory_offer' ? 'No offer in recent inventory' : 'Could not verify upgrade'}</span>}
       </div>
       {selected === item.package && item.preview && <UpdateReview
-        preview={{...item.preview, sequence:plan.sequence}} api={api} close={() => setSelected(null)}/>}
+        preview={{...item.preview, sequence:plan.sequence, scope:item.package}} api={api} close={() => setSelected(null)}/>}
     </div>)}
   </section>;
 }

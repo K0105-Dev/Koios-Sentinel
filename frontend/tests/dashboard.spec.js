@@ -102,7 +102,7 @@ test('pending weekly scans explain battery deferral', async ({page}) => {
   await page.goto('/#token=fixture-session');
   const jobs = page.getByRole('region', {name:'Scheduled scans'});
   await expect(jobs).toContainText('Weekly filesystem scan');
-  await expect(jobs).toContainText('Weekly APT planning');
+  await expect(jobs).toContainText('Weekly update planning');
   await expect(jobs).toContainText('No installation.');
   await expect(jobs).toContainText('battery');
   await expect(jobs).toContainText('deferred');
@@ -809,4 +809,25 @@ test('Flatpak queues the displayed installation and fingerprint only', async ({p
   await expect(panel).toContainText('b'.repeat(64));
   await panel.getByRole('button',{name:'Queue for review'}).click();
   await expect(panel).toContainText('Queued for review');
+});
+
+test('weekly Flatpak review retains the schedule sequence and exact scope', async ({page}) => {
+  const target = 'runtime/org.example.Base/x86_64/stable';
+  const scope = 'flatpak:user:' + target;
+  const preview = {fingerprint:'exact',action:{target,parameters:{adapter:'flatpak_review',
+    installation:'user', origin:'fixture', changes:[{installed:'old',candidate:'new'}]}}};
+  const weekly_plan = {sequence:'42',recorded:'2027-01-01T01:00:00Z',
+    results:[{package:scope,state:'review_required',preview}]};
+  await page.route('**/api/jobs', route=>route.fulfill({json:{jobs:[],weekly_plan}}));
+  await page.route('**/api/weekly-request',route=>{
+    expect(route.request().postDataJSON()).toEqual({sequence:'42',package:scope,fingerprint:'exact'});
+    return route.fulfill({json:{state:'pending',expires_at:'2027-01-01T02:00:00Z'}});
+  });
+  await page.goto('/#token=fixture-session');
+  await page.getByRole('button',{name:'Activity log'}).click();
+  const plan = page.getByRole('region',{name:'Weekly update plan'});
+  await plan.getByRole('button',{name:'Review ' + scope}).click();
+  await expect(plan).toContainText('user installation · fixture');
+  await plan.getByRole('button',{name:'Queue for review'}).click();
+  await expect(plan).toContainText('Queued for review');
 });
