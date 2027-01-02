@@ -492,8 +492,15 @@ to contact configured remotes. Use `status` to inspect the setting or `off`
 to disable it. Koios runs [Flatpak remote-ls](https://docs.flatpak.org/en/latest/flatpak-command-reference.html#flatpak-remote-ls)
 with `--updates` separately for user and default system installations.
 Named installations and ambiguous results retain unknown status. A missing
-offer does not establish freshness. The dashboard shows the reported commit
-for review. No Flatpak offer is eligible for automatic installation.
+offer does not establish freshness. Later inventories compare installed commit
+prefixes with the last successful check for each installation, even with
+remote checks disabled. The origin, architecture and branch must also match.
+A prefix match cannot establish the full commit ID or who installed it.
+No Flatpak offer is eligible for automatic installation.
+
+With Flatpak on PATH, run `python tests/flatpak_acceptance.py` from the
+development environment to exercise a disposable local repository. The
+test installs and updates a file-only runtime under a temporary home.
 
 **Optional Snap Store checks** are off by default. Run
 `koios-sentinel snap-checks on` to let manual and scheduled inventories

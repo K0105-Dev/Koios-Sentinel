@@ -148,11 +148,12 @@ def snap_changes(text):
 
 def flatpak_rows(text):
     for line in text.splitlines():
-        name, version, branch, installation, arch, origin = line.split('\t')
+        name, version, branch, installation, arch, origin, active = line.split('\t')
         if not name or not installation:
             raise ValueError
         yield dict(name=name, version=version or None, branch=branch,
-                   installation=installation, arch=arch, origin=origin, state='update_unknown')
+                   installation=installation, arch=arch, origin=origin, state='update_unknown',
+                   active_commit=active if re.fullmatch('[0-9a-f]{12,64}', active) else None)
 
 
 def check_flatpak_offers(store, report, runner):
@@ -191,6 +192,7 @@ def check_flatpak_offers(store, report, runner):
             report['skipped'].append(dict(path=scope, reason='Flatpak offers unavailable or unrecognized'))
             continue
         report['coverage']['checked'] += 1
+        report.setdefault('flatpak_checked', {})[installation] = True
         for key, row in known.items():
             if key in offers:
                 row.update(state='review_required', candidate_commit=offers[key],
@@ -204,7 +206,7 @@ def check_flatpak_offers(store, report, runner):
 BACKENDS = {
     'apt': (['apt', 'list', '--installed'], apt_rows),
     'snap': (['snap', 'list'], snap_rows),
-    'flatpak': (['flatpak', 'list', '--all', '--columns=application,version,branch,installation,arch,origin'], flatpak_rows),
+    'flatpak': (['flatpak', 'list', '--all', '--columns=application,version,branch,installation,arch,origin,active'], flatpak_rows),
 }
 
 
@@ -238,7 +240,56 @@ def offer_outcomes(previous, installed):
     return outcomes
 
 
+def flatpak_outcomes(previous, installed):
+    def identity(row):
+        return tuple(row[field] for field in ('name', 'installation', 'origin', 'arch', 'branch'))
+
+    current = {}
+    for row in installed:
+        key = identity(row)
+        current[key] = row if key not in current else None
+    outcomes = []
+    for offer in previous:
+        if offer['state'] != 'review_required':
+            continue
+        key = identity(offer)
+        active = (current.get(key) or {}).get('active_commit')
+        candidate = offer['candidate_commit']
+        if key not in current:
+            state = 'not_listed'
+        elif not active or len(active) != len(candidate):
+            state = 'unverified'
+        elif active == candidate:
+            state = 'matched'
+        elif active == offer.get('active_commit'):
+            state = 'unchanged'
+        else:
+            state = 'different'
+        outcomes.append(dict(name=offer['name'], architecture=offer['arch'], branch=offer['branch'],
+                             origin=offer['origin'], state=state, offered=candidate, installed=active))
+    return outcomes
+
+
+def compare_flatpak(store, report):
+    installed = report['packages']['flatpak']
+    with store.connect() as db:
+        for installation in ('user', 'system'):
+            previous = db.execute("""SELECT started_at, json_extract(body, '$.packages.flatpak')
+                FROM reports WHERE json_extract(body,'$.event_type')='inventory'
+                AND json_extract(body, ?) = 1 AND started_at < ?
+                ORDER BY started_at DESC, rowid DESC LIMIT 1""",
+                ('$.flatpak_checked.' + installation, report['started_at'])).fetchone()
+            if previous:
+                prior = [r for r in json.loads(previous[1]) if r['installation'] == installation]
+                outcomes = flatpak_outcomes(prior, installed)
+                if outcomes:
+                    report.setdefault('offer_outcomes', {})['flatpak_' + installation] = dict(
+                        previous=previous[0], rows=outcomes)
+
+
 def compare_offers(store, report):
+    if 'flatpak' in report['packages']:
+        compare_flatpak(store, report)
     for backend in ('apt', 'snap'):
         rows = report['packages'].get(backend)
         if rows is None:

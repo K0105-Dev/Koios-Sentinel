@@ -17,7 +17,7 @@ class InventoryTests(unittest.TestCase):
             '/usr/bin/dpkg-query': 'private\t1\tinstall ok installed\nother\t2\tdeinstall ok config-files',
             'apt': 'Listing...\nprivate/now 1 amd64 [installed,upgradable to: 2]\nother/now 3 all [installed,local]',
             'snap': 'Name Version Rev Tracking Publisher Notes\nsecret 2 14 stable pub -',
-            'flatpak': 'personal\t1\tstable\tuser\tx86_64\tprivate-origin',
+            'flatpak': 'personal\t1\tstable\tuser\tx86_64\tprivate-origin\tabcdef123456',
         }
 
     def run_inventory(self):
@@ -70,6 +70,25 @@ class InventoryTests(unittest.TestCase):
         self.assertEqual(summary['package_counts']['flatpak_no_offer'], 1)
         for private in ('personal', 'private-origin', '123456abcdef'):
             self.assertNotIn(private, json.dumps(summary))
+
+    def test_offline_flatpak_matches_only_the_same_installation_and_origin(self):
+        self.store.set_setting('flatpak_checks', True)
+        self.outputs['--user'] = 'personal\tx86_64\tstable\tprivate-origin\t123456abcdef'
+        self.run_inventory()
+        self.store.set_setting('flatpak_checks', False)
+        del self.outputs['--user']
+        def outcome():
+            return self.run_inventory()['offer_outcomes']['flatpak_user']['rows'][0]['state']
+        self.assertEqual(outcome(), 'unchanged')
+        updated = self.outputs['flatpak'].replace('abcdef123456', '123456abcdef')
+        for other in (updated.replace('user','system'), updated.replace('private-origin','remote'),
+                      updated.replace('stable','beta'), updated.replace('x86_64','aarch64')):
+            self.outputs['flatpak'] = other
+            self.assertEqual(outcome(), 'not_listed')
+        self.outputs['flatpak'] = updated + '\n' + updated
+        self.assertEqual(outcome(), 'unverified')
+        self.outputs['flatpak'] = updated
+        self.assertEqual(outcome(), 'matched')
 
     def test_flatpak_partial_or_ambiguous_results_stay_unknown(self):
         self.store.set_setting('flatpak_checks', True)

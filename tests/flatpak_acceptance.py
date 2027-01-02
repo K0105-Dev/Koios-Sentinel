@@ -1,0 +1,74 @@
+"""Check real Flatpak inventory against a disposable file-only runtime repository."""
+import os
+from pathlib import Path
+import shutil
+import subprocess
+from tempfile import TemporaryDirectory
+import time
+
+from koios_sentinel.inventory import collect
+from koios_sentinel.store import Store, redacted
+
+
+def main():
+    binary = shutil.which('flatpak')
+    if not binary:
+        raise SystemExit('Flatpak required')
+    with TemporaryDirectory() as tmp:
+        root = Path(tmp)
+        env = dict(PATH=os.environ['PATH'], LC_ALL='C', HOME=tmp,
+                   XDG_RUNTIME_DIR=tmp, FLATPAK_USER_DIR=str(root / 'user'),
+                   FLATPAK_SYSTEM_DIR=str(root / 'system'))
+        if 'LD_LIBRARY_PATH' in os.environ:
+            env['LD_LIBRARY_PATH'] = os.environ['LD_LIBRARY_PATH']
+
+        def flatpak(*args):
+            return subprocess.run([binary, *args], env=env, cwd=root, text=True, timeout=30,
+                                  stdout=subprocess.PIPE, stderr=subprocess.STDOUT, check=True).stdout
+
+        store = Store(root / 'state')
+        target = 'org.koios.Fixture'
+        runtime = target + '/' + flatpak('--default-arch').strip() + '/stable'
+        (root / 'build/files').mkdir(parents=True)
+        (root / 'build/usr/share').mkdir(parents=True)
+        (root / 'build/metadata').write_text(
+            f'[Runtime]\nname={target}\nruntime={runtime}\nsdk={runtime}\n')
+
+        def publish(version):
+            (root / 'build/usr/share/version').write_text(version)
+            flatpak('build-export', '--runtime', 'repo', 'build', 'stable')
+
+        def runner(argv, **kwargs):
+            if Path(argv[0]).name != 'flatpak':
+                return dict(ok=False, text='')
+            if argv[1] == 'remote-ls':
+                assert store.setting('flatpak_checks', False)
+            return dict(ok=True, text=flatpak(*argv[1:]))
+
+        def inventory():
+            return collect(store, runner, root / 'restart')
+
+        publish('1')
+        flatpak('remote-add', '--user', '--no-gpg-verify', 'fixture', (root / 'repo').as_uri())
+        flatpak('install', '--user', '--noninteractive', 'fixture', target)
+        store.set_setting('flatpak_checks', True)
+        assert inventory()['packages']['flatpak'][0]['state'] == 'flatpak_no_offer'
+        time.sleep(1)
+        publish('2')
+        report = inventory()
+        row, = report['packages']['flatpak']
+        assert row['state'] == 'review_required' and row['active_commit'] != row['candidate_commit']
+        assert target not in str(redacted(report))
+        store.set_setting('flatpak_checks', False)
+
+        def outcome():
+            return inventory()['offer_outcomes']['flatpak_user']['rows'][0]['state']
+
+        assert outcome() == 'unchanged'
+        flatpak('update', '--user', '--noninteractive', target)
+        assert outcome() == 'matched'
+        print('Flatpak fixture passed: no offer, review, offline unchanged, offline prefix match')
+
+
+if __name__ == '__main__':
+    main()

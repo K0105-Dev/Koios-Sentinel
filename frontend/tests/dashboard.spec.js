@@ -629,6 +629,9 @@ test('software review links to the inventory and filters changed offers', async 
       report.offer_outcomes = {snap:{previous:'2026-12-30T10:00:00Z',
         rows:[{name:'snap-fixture',offered:'1',offered_revision:'41',installed:'1',
           installed_revision:'41',state:'matched'}]}};
+      report.offer_outcomes.flatpak_user = {previous:'2026-12-30T10:00:00Z',
+        rows:[{name:'flatpak-fixture',branch:'stable',architecture:'x86_64',origin:'remote',
+          offered:'123456abcdef',installed:'123456abcdef',state:'matched'}]};
       report.packages.flatpak = [{name:'flatpak-fixture',installation:'user',origin:'remote',
         arch:'x86_64',branch:'stable',candidate_commit:'123456abcdef',state:'review_required'}];
       report.snap_offer_count = 1;
@@ -649,6 +652,7 @@ test('software review links to the inventory and filters changed offers', async 
   const outcomes = page.getByRole('region',{name:'Previous offers'});
   await expect(outcomes).toContainText('1 of 1 matched');
   await expect(outcomes.getByRole('table',{name:'Snap version checks'})).toContainText('1 (rev 41)');
+  await expect(outcomes.getByRole('table',{name:'Flatpak user commit prefixes'})).toContainText('stable · remote');
   const snapHistory = page.getByRole('table',{name:'Snap changes'});
   await expect(snapHistory).toContainText('Automatic refresh');
   await expect(snapHistory).toContainText('Error');

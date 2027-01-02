@@ -29,14 +29,17 @@ function OfferOutcomes({outcomes}) {
   const version = (value, revision) => revision ? value + ' (rev ' + revision + ')' : value;
   return <section aria-label="Previous offers">
     <h3>Previous offers</h3>
-    <p>A match confirms the installed version and, for Snap, the revision.
+    <p>Matches compare APT versions, Snap revisions and Flatpak commit prefixes.
+      A prefix match cannot confirm a full commit ID.
       It cannot verify who installed it or whether the software works.</p>
     {Object.entries(outcomes).map(([source, group]) => <div key={source}>
       <p>Offered {new Date(group.previous).toLocaleString()} · {group.rows.filter(row =>
         row.state === 'matched').length} of {group.rows.length} matched</p>
-      <Records title={source === 'apt' ? 'APT version checks' : 'Snap version checks'}
+      <Records title={source === 'apt' ? 'APT version checks' : source === 'snap' ? 'Snap version checks' :
+          'Flatpak ' + source.slice(8) + ' commit prefixes'}
         columns={['Package','Offered','Installed','Result']}
-        rows={group.rows.map(row => [row.architecture ? row.name + ':' + row.architecture : row.name,
+        rows={group.rows.map(row => [row.branch ? [row.name, row.architecture, row.branch, row.origin].join(' · ') :
+          row.architecture ? row.name + ':' + row.architecture : row.name,
           version(row.offered, row.offered_revision), version(row.installed, row.installed_revision),
           row.state.replaceAll('_',' ')])}/>
     </div>)}
