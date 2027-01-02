@@ -1,5 +1,6 @@
 """Control only the installed user's fixed observation task."""
 import os
+import re
 from pathlib import Path
 import subprocess
 import tempfile
@@ -23,6 +24,30 @@ def write(path, text):
     os.replace(tmp.name, path)
 
 
+def timer_state(output, expected):
+    """Confirm the active manager's effective calendar, including extra triggers."""
+    fields = {}
+    for line in output.splitlines():
+        key, sep, value = line.partition('=')
+        if not sep or key in fields:
+            return 'custom'
+        fields[key] = value
+    if fields.get('Unit') != SERVICE or fields.get('NeedDaemonReload') != 'no':
+        return 'unverified'
+    if fields.get('ActiveState') != 'active':
+        return 'inactive'
+    if fields.get('UnitFileState') != 'enabled':
+        return 'not_enabled'
+    calendar = re.fullmatch(r'\{ OnCalendar=(.+?) ; next_elapse=[^{}]* \}', fields.get('TimersCalendar', ''))
+    expressions = {'daily': '*-*-* 00:00:00', 'weekly': 'Mon *-*-* 00:00:00',
+                   'twice_daily': CALENDAR['twice_daily']}
+    if (not calendar or calendar[1] != expressions.get(expected) or fields.get('TimersMonotonic')
+            or fields.get('OnClockChange') == 'yes' or fields.get('OnTimezoneChange') == 'yes'
+            or fields.get('Persistent') != 'yes'):
+        return 'custom'
+    return 'active'
+
+
 def linux(action, home, run):
     units = home / '.config/systemd/user'
     if not all((units / name).is_file() for name in (TIMER, SERVICE)):
@@ -32,26 +57,36 @@ def linux(action, home, run):
         raise ValueError('Unexpected schedule link')
     previous = path.read_text() if path.exists() else None
     frequency = 'daily' if previous is None else next((k for k in CALENDAR if config(k) == previous), None)
-    if frequency is None:
-        raise ValueError('Custom schedule file detected')
 
     def ctl(*args):
-        run(['/usr/bin/systemctl', '--user', *args], check=True, capture_output=True, timeout=10)
+        return run(['/usr/bin/systemctl', '--user', *args], check=True, capture_output=True,
+                   text=True, timeout=10, env=dict(os.environ, LC_ALL='C'))
 
+    def inspect(expected):
+        fields = ('Unit,TimersCalendar,TimersMonotonic,ActiveState,UnitFileState,NeedDaemonReload,'
+                  'Persistent,OnClockChange,OnTimezoneChange')
+        return timer_state(ctl('show', '--property=' + fields, TIMER).stdout, expected)
+
+    state = inspect(frequency)
     if action == 'start':
         ctl('start', '--no-block', SERVICE)
     elif action in CALENDAR:
+        if state != 'active':
+            raise ValueError('Existing timer is inactive or independently configured')
         write(path, config(action))
         try:
             ctl('daemon-reload')
             ctl('restart', TIMER)
-        except (OSError, subprocess.SubprocessError):
+            if inspect(action) != 'active':
+                raise ValueError('Effective schedule does not match the requested calendar')
+        except (ValueError, OSError, subprocess.SubprocessError):
             write(path, previous)
             ctl('daemon-reload')
             ctl('restart', TIMER)
             raise
         frequency = action
-    return dict(frequency=frequency, options=list(CALENDAR), platform='linux')
+    return dict(frequency=frequency if state == 'active' else None, timer_state=state,
+                options=list(CALENDAR) if state == 'active' else [], platform='linux')
 
 
 def manage(server, action='status'):

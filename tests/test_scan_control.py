@@ -28,19 +28,48 @@ class DesktopTests(unittest.TestCase):
             units.mkdir(parents=True)
             for name in (scan_control.SERVICE, scan_control.TIMER):
                 (units / name).touch()
-            run = Mock()
+            def observed(calendar):
+                return SimpleNamespace(stdout=(
+                    'Unit=koios-sentinel.service\nActiveState=active\nUnitFileState=enabled\n'
+                    'Persistent=yes\nNeedDaemonReload=no\n'
+                    f'TimersCalendar={{ OnCalendar={calendar} ; next_elapse=tomorrow }}\n'))
+            daily = observed('*-*-* 00:00:00')
+            weekly = observed('Mon *-*-* 00:00:00')
+            run = Mock(return_value=daily)
             def control(action):
                 return scan_control.linux(action, home, run)
             self.assertEqual(control('status')['frequency'], 'daily')
             control('start')
             self.assertEqual(run.call_args.args[0][-3:], ['start','--no-block','koios-sentinel.service'])
+            run.side_effect = [daily, None, None, weekly]
             control('weekly')
+            run.side_effect = None
+            run.return_value = weekly
             self.assertEqual(control('status')['frequency'], 'weekly')
-            run.side_effect = [None, subprocess.CalledProcessError(1, 'restart'), None, None]
+            run.side_effect = [weekly, None, subprocess.CalledProcessError(1, 'restart'), None, None]
             with self.assertRaises(subprocess.CalledProcessError):
                 control('twice_daily')
+            run.side_effect = None
             self.assertEqual(control('status')['frequency'], 'weekly')
+            run.side_effect = [weekly, None, None, daily, None, None]
+            with self.assertRaisesRegex(ValueError, 'Effective schedule'):
+                control('twice_daily')
+            run.side_effect = None
             path = next(units.glob('*.d/*.conf'))
+            self.assertEqual(path.read_text(), scan_control.config('weekly'))
+            for change, state in [
+                    (weekly.stdout.replace('=active','=inactive'), 'inactive'),
+                    (weekly.stdout.replace('=enabled','=disabled'), 'not_enabled'),
+                    (weekly.stdout.replace('=no','=yes'), 'unverified'),
+                    (weekly.stdout + 'TimersMonotonic=OnBootSec=10s', 'custom'),
+                    (weekly.stdout + 'TimersCalendar=extra', 'custom')]:
+                run.return_value = SimpleNamespace(stdout=change)
+                self.assertEqual(control('status')['timer_state'], state)
+                self.assertEqual(control('status')['options'], [])
+                with self.assertRaises(ValueError):
+                    control('daily')
+                self.assertEqual(path.read_text(), scan_control.config('weekly'))
+            run.return_value = weekly
             path.write_text('custom')
             with self.assertRaises(ValueError):
                 control('daily')

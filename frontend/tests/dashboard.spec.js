@@ -831,3 +831,19 @@ test('weekly Flatpak review retains the schedule sequence and exact scope', asyn
   await plan.getByRole('button',{name:'Queue for review'}).click();
   await expect(plan).toContainText('Queued for review');
 });
+
+test('externally paused timer keeps manual scans available without showing a daily schedule', async ({page}) => {
+  await page.route('**/api/status', async route => {
+    const response = await route.fetch();
+    const status = await response.json();
+    status.maintenance_mode = false; status.emergency_stop = false;
+    status.scan_control = {frequency:null, timer_state:'inactive', options:[], platform:'linux'};
+    await route.fulfill({response,json:status});
+  });
+  await page.goto('/#token=fixture-session');
+  const panel = page.getByRole('region',{name:'Scan controls'});
+  await expect(panel).toContainText('Scan timer is inactive');
+  await expect(panel.getByRole('button',{name:'Scan now'})).toBeEnabled();
+  await expect(panel.getByLabel('Scan frequency')).toHaveCount(0);
+  await expect(panel.getByRole('button',{name:'Save schedule'})).toHaveCount(0);
+});

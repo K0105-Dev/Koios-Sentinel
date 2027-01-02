@@ -837,6 +837,13 @@ at midnight. The timer adds up to 15 minutes of jitter. Changing the
 frequency affects only this scan. A weekly schedule can leave gaps in
 the seven-day pilot. The separate weekly filesystem job is unchanged.
 
+The dashboard checks the loaded systemd calendar and whether the timer is
+active and enabled at login. If the timer is stopped, disabled, customized
+or awaiting reload, schedule editing is unavailable. **Scan now** can
+still request a manual scan without enabling the timer. After saving a
+schedule, Koios checks the loaded calendar and restores its previous
+setting if the new frequency cannot be confirmed.
+
 The installer starts the desktop and daily scan, inventory, incident, health
 and watchdog timers. It links the XFCE login entry. Weekly scans, monthly
 baselines and cloud review require separate configuration. Existing unmanaged

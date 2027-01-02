@@ -24,7 +24,9 @@ async function api(path, options={}) {
 const eventNames = {vault_recovery:'File move recovery', defender: 'Microsoft Defender', incident: 'Application incident', health: 'Device health', inventory: 'Software inventory', watchdog: 'Worker watchdog', scan: 'Antivirus', integrity: 'File integrity', wazuh: 'Wazuh alerts', system_snapshot: 'System snapshot', monthly_review: 'Monthly review'};
 const date = value => new Date(value).toLocaleString();
 function ScanControls({status, refresh, service}) {
-  const {options, frequency, platform} = status.scan_control;
+  const {options, frequency, platform, timer_state} = status.scan_control;
+  const scheduleNotice = {inactive:'Scan timer is inactive.', not_enabled:'Scan timer is not enabled at login.',
+    custom:'Custom scan schedule detected.', unverified:'Scan schedule could not be verified.'}[timer_state];
   const [pending, setPending] = useState('');
   const [notice, setNotice] = useState('');
   const [busy, setBusy] = useState(false);
@@ -42,15 +44,17 @@ function ScanControls({status, refresh, service}) {
   }
   return <section className="panel queue-row" aria-label="Scan controls">
     <div><strong>{platform === 'windows' ? 'Microsoft Defender scan' : 'Downloads and temporary folders'}</strong>
-      <p>{labels[frequency]}{service?.next_due && ' · Next scan ' + date(service.next_due)}</p>
+      <p>{scheduleNotice || labels[frequency]}{service?.next_due && ' · Next scan ' + date(service.next_due)}</p>
       <span role="status">{notice}</span></div>
     <button disabled={disabled || service?.state === 'running'} onClick={() => submit('start')}>
       {service?.state === 'running' ? 'Scanning…' : 'Scan now'}</button>
+    {options.length > 0 ? <>
     <label>Scan frequency <select disabled={disabled} value={pending || frequency}
       onChange={event => {setPending(event.target.value); setNotice('');}}>
       {options.map(key => <option key={key} value={key}>{labels[key]}</option>)}
     </select></label>
     <button disabled={disabled || !pending || pending === frequency} onClick={() => submit(pending)}>Save schedule</button>
+    </> : <small>Check the systemd user timer before changing frequency.</small>}
   </section>;
 }
 
