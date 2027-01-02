@@ -862,10 +862,12 @@ desktop shortcut to view reports and request a Defender scan with **Scan now**.
 Keep the console open during use. **Scan frequency** and **Save schedule**
 select daily or Monday at 09:00. The controls require access to the installed
 task and permission to run the bundled PowerShell script.
-Repeating installation stages
-a replacement and records a checksum of the binary being replaced.
-`./install.ps1 rollback` verifies that backup before restoring it. A missing
-or mismatched checksum blocks rollback, including older unchecked backups.
+Close the viewer before upgrading. The installer checks the incoming
+worker, dashboard, scan controls and web assets before replacing them.
+It retains the previous worker and viewer together. Run
+`./install.ps1 rollback` to verify and restore both. Missing files or
+checksum mismatches block rollback. A worker-only backup from an older
+installer requires the original release archive.
 `./install.ps1 remove` removes the task and managed binaries while retaining
 reports. Checksums detect corruption. Verify the source of the archive separately.
 

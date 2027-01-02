@@ -25,4 +25,8 @@ with zipfile.ZipFile(archive, 'w', zipfile.ZIP_DEFLATED) as bundle:
     for file in (source / 'web').rglob('*'):
         if file.is_file():
             bundle.write(file, file.relative_to(source.parent))
+    viewer = [name for name in bundle.namelist() if name.startswith('koios_sentinel/')
+              or name in ('dashboard.py', 'popup.py', 'scan.ps1')]
+    bundle.writestr('viewer.sha256', ''.join(
+        f'{hashlib.sha256(bundle.read(name)).hexdigest()}  {name}\n' for name in sorted(viewer)))
 print(archive)

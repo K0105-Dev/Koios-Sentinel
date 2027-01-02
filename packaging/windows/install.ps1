@@ -36,27 +36,58 @@ if (Test-Path -LiteralPath $link) {
     $owned = $existing.Arguments -eq $arguments -and $existing.Description -eq 'Koios Sentinel dashboard'
     if (!$owned -and $Operation -eq 'install') { throw 'Existing desktop shortcut is unmanaged' }
 }
-$manifest = Join-Path $bin 'viewer-files.txt'
-if ((Test-Path -LiteralPath $viewer) -and !(Test-Path -LiteralPath $manifest -PathType Leaf)) {
-    throw 'Existing viewer is unmanaged'
-}
-function Remove-KoiosViewer {
-    if (Test-Path -LiteralPath $manifest) {
-        foreach ($relative in (Get-Content -LiteralPath $manifest)) {
-            if ($relative -notmatch '^[a-zA-Z0-9_.\-/\\]+$' -or $relative.Contains('..') -or [IO.Path]::IsPathRooted($relative)) {
-                throw 'Invalid viewer file'
-            }
-            $file = Join-Path $viewer $relative
-            if (Test-Path -LiteralPath $file -PathType Leaf) { Remove-Item -LiteralPath $file }
+$legacy = Join-Path $bin 'viewer-files.txt'
+$backupViewer = Join-Path $bin 'previous-viewer'
+function Get-KoiosViewerFiles($Directory, [switch]$Verify) {
+    $manifest = Join-Path $Directory 'viewer.sha256'
+    if (!(Test-Path -LiteralPath $manifest -PathType Leaf)) { throw 'Viewer checksums unavailable' }
+    $files = @{}
+    foreach ($line in (Get-Content -LiteralPath $manifest)) {
+        if ($line -notmatch '^([a-f0-9]{64})  (dashboard\.py|popup\.py|scan\.ps1|koios_sentinel/(?:web/(?:assets/)?)?[a-zA-Z0-9_.-]+)$') {
+            throw 'Invalid viewer manifest'
         }
-        Remove-Item -LiteralPath $manifest
-        foreach ($dir in @('koios_sentinel/web/assets','koios_sentinel/web','koios_sentinel','')) {
-            $folder = Join-Path $viewer $dir
-            if ((Test-Path -LiteralPath $folder) -and !(Get-ChildItem -LiteralPath $folder -Force)) {
-                [IO.Directory]::Delete($folder)
+        $relative = $Matches[2]
+        $digest = $Matches[1]
+        if ($files.ContainsKey($relative) -or $relative.Contains('..')) { throw 'Invalid viewer manifest' }
+        $files[$relative] = $digest
+        if ($Verify) {
+            $file = Join-Path $Directory $relative
+            if (!(Test-Path -LiteralPath $file -PathType Leaf) -or
+                (Get-FileHash -LiteralPath $file -Algorithm SHA256).Hash -ne $digest) {
+                throw 'Viewer checksum mismatch'
             }
         }
     }
+    foreach ($required in @('dashboard.py','popup.py','scan.ps1','koios_sentinel/web/index.html','koios_sentinel/scan_control.py')) {
+        if (!$files.ContainsKey($required)) { throw 'Incomplete viewer manifest' }
+    }
+    return $files
+}
+function Remove-KoiosViewer($Directory) {
+    if (!(Test-Path -LiteralPath $Directory)) { return }
+    $files = Get-KoiosViewerFiles $Directory
+    foreach ($relative in $files.Keys) {
+        $file = Join-Path $Directory $relative
+        if (Test-Path -LiteralPath $file -PathType Leaf) { Remove-Item -LiteralPath $file }
+    }
+    Remove-Item -LiteralPath (Join-Path $Directory 'viewer.sha256')
+    foreach ($dir in @('koios_sentinel/web/assets','koios_sentinel/web','koios_sentinel','')) {
+        $folder = Join-Path $Directory $dir
+        if ((Test-Path -LiteralPath $folder) -and !(Get-ChildItem -LiteralPath $folder -Force)) {
+            [IO.Directory]::Delete($folder)
+        }
+    }
+}
+if ((Test-Path -LiteralPath $viewer) -and !(Test-Path -LiteralPath (Join-Path $viewer 'viewer.sha256'))) {
+    if (!(Test-Path -LiteralPath $legacy -PathType Leaf)) { throw 'Existing viewer is unmanaged' }
+    $lines = foreach ($relative in (Get-Content -LiteralPath $legacy)) {
+        if ($relative.Contains('..') -or [IO.Path]::IsPathRooted($relative)) { throw 'Invalid viewer file' }
+        $digest = (Get-FileHash -LiteralPath (Join-Path $viewer $relative) -Algorithm SHA256).Hash
+        $digest + '  ' + $relative.Replace('\','/')
+    }
+    Set-Content -LiteralPath (Join-Path $viewer 'viewer.sha256') -Value $lines -Encoding ASCII
+    $null = Get-KoiosViewerFiles $viewer -Verify
+    Remove-Item -LiteralPath $legacy
 }
 if ($Operation -eq 'install') {
     $python = (Get-Command python.exe -CommandType Application | Select-Object -First 1).Source
@@ -65,7 +96,8 @@ if ($Operation -eq 'install') {
 }
 if ($Operation -eq 'remove') {
     if ($owned) { Remove-Item -LiteralPath $link }
-    Remove-KoiosViewer
+    Remove-KoiosViewer $viewer
+    Remove-KoiosViewer $backupViewer
     if ($task) { Unregister-ScheduledTask -TaskName $name -TaskPath '\' -Confirm:$false }
     foreach ($file in @($exe,$previous,$previousHash,$marker)) {
         if (Test-Path -LiteralPath $file -PathType Leaf) { Remove-Item -LiteralPath $file -Force:($file -eq $marker) }
@@ -83,7 +115,18 @@ if ($Operation -eq 'rollback') {
         throw 'Previous release checksum mismatch'
     }
     $discard = Join-Path $bin ([guid]::NewGuid().ToString() + '.exe')
-    [IO.File]::Replace($previous,$exe,$discard)
+    $null = Get-KoiosViewerFiles $backupViewer -Verify
+    $discardViewer = Join-Path $bin ([guid]::NewGuid().ToString())
+    [IO.Directory]::Move($viewer,$discardViewer)
+    try {
+        [IO.Directory]::Move($backupViewer,$viewer)
+        [IO.File]::Replace($previous,$exe,$discard)
+    } catch {
+        if (Test-Path -LiteralPath $viewer) { [IO.Directory]::Move($viewer,$backupViewer) }
+        [IO.Directory]::Move($discardViewer,$viewer)
+        throw
+    }
+    Remove-KoiosViewer $discardViewer
     Remove-Item -LiteralPath $discard
     Remove-Item -LiteralPath $previousHash
     return
@@ -91,51 +134,78 @@ if ($Operation -eq 'rollback') {
 $source = Join-Path $PSScriptRoot 'koios-service.exe'
 $expected = (Get-Content -LiteralPath "$source.sha256" -Raw).Trim()
 if ((Get-FileHash -LiteralPath $source -Algorithm SHA256).Hash -ne $expected) { throw 'Payload checksum mismatch' }
+$files = Get-KoiosViewerFiles $PSScriptRoot -Verify
 if (!(Test-Path -LiteralPath $bin)) {
     New-Item -ItemType Directory -Path $bin -Force | Out-Null
     New-Item -ItemType File -Path $marker | Out-Null
 }
 $stage = Join-Path $bin ([guid]::NewGuid().ToString() + '.exe')
+$stagedViewer = Join-Path $bin ([guid]::NewGuid().ToString())
+$upgrade = Test-Path -LiteralPath $exe
+$registered = $false
+$moved = $false
+$activated = $false
+$retired = Join-Path $bin ([guid]::NewGuid().ToString())
+$retiredHash = "$retired.sha256"
+$writingHash = $false
 try {
     Copy-Item -LiteralPath $source -Destination $stage
     if ((Get-FileHash -LiteralPath $stage -Algorithm SHA256).Hash -ne $expected) { throw 'Staging failed' }
-    if (Test-Path -LiteralPath $exe) {
+    [IO.Directory]::CreateDirectory($stagedViewer) | Out-Null
+    foreach ($relative in @('viewer.sha256') + @($files.Keys)) {
+        $destination = Join-Path $stagedViewer $relative
+        [IO.Directory]::CreateDirectory([IO.Path]::GetDirectoryName($destination)) | Out-Null
+        [IO.File]::Copy((Join-Path $PSScriptRoot $relative),$destination)
+    }
+    $null = Get-KoiosViewerFiles $stagedViewer -Verify
+    if ($upgrade) {
         if (!$task) { throw 'Managed task missing. Inspect the existing release.' }
-        $digest = (Get-FileHash -LiteralPath $exe -Algorithm SHA256).Hash
-        [IO.File]::Replace($stage,$exe,$previous)
-        Set-Content -LiteralPath $previousHash -Value $digest -Encoding ASCII
-    } else {
-        if ($task) { throw 'Task exists without its executable' }
+        if (Test-Path -LiteralPath $viewer) { $null = Get-KoiosViewerFiles $viewer -Verify }
+        if (Test-Path -LiteralPath $backupViewer) {
+            $null = Get-KoiosViewerFiles $backupViewer
+            [IO.Directory]::Move($backupViewer,$retired)
+        }
+        if (Test-Path -LiteralPath $viewer) {
+            [IO.Directory]::Move($viewer,$backupViewer)
+            $moved = $true
+        }
+    } elseif ($task) { throw 'Task exists without its executable' }
+    [IO.Directory]::Move($stagedViewer,$viewer)
+    $activated = $true
+    if (!$upgrade) {
         $action = New-ScheduledTaskAction -Execute $exe -Argument 'scan'
         $trigger = New-ScheduledTaskTrigger -Daily -At '09:00'
         $owner = New-ScheduledTaskPrincipal -UserId $identity.Name -LogonType Interactive -RunLevel Limited
         $settings = New-ScheduledTaskSettingsSet -StartWhenAvailable -MultipleInstances IgnoreNew -ExecutionTimeLimit (New-TimeSpan -Hours 5)
         Move-Item -LiteralPath $stage -Destination $exe
-        try {
-            Register-ScheduledTask -TaskName $name -TaskPath '\' -Action $action -Trigger $trigger -Principal $owner -Settings $settings | Out-Null
-        } catch {
-            Remove-Item -LiteralPath $exe
-            throw
-        }
+        Register-ScheduledTask -TaskName $name -TaskPath '\' -Action $action -Trigger $trigger -Principal $owner -Settings $settings | Out-Null
+        $registered = $true
     }
+    $shortcut = $shell.CreateShortcut($link)
+    $shortcut.TargetPath = $python
+    $shortcut.Arguments = $arguments
+    $shortcut.WorkingDirectory = $viewer
+    $shortcut.Description = 'Koios Sentinel dashboard'
+    $shortcut.Save()
+    if ($upgrade) {
+        $digest = (Get-FileHash -LiteralPath $exe -Algorithm SHA256).Hash
+        if (Test-Path -LiteralPath $previousHash) { [IO.File]::Move($previousHash,$retiredHash) }
+        $writingHash = $true
+        Set-Content -LiteralPath $previousHash -Value $digest -Encoding ASCII
+        [IO.File]::Replace($stage,$exe,$previous)
+    }
+} catch {
+    if ($registered) { Unregister-ScheduledTask -TaskName $name -TaskPath '\' -Confirm:$false }
+    if (!$upgrade -and (Test-Path -LiteralPath $exe)) { Remove-Item -LiteralPath $exe }
+    if ($activated) { Remove-KoiosViewer $viewer }
+    if ($moved) { [IO.Directory]::Move($backupViewer,$viewer) }
+    if (Test-Path -LiteralPath $retired) { [IO.Directory]::Move($retired,$backupViewer) }
+    if ($writingHash -and (Test-Path -LiteralPath $previousHash)) { Remove-Item -LiteralPath $previousHash }
+    if (Test-Path -LiteralPath $retiredHash) { [IO.File]::Move($retiredHash,$previousHash) }
+    throw
 } finally {
     if (Test-Path -LiteralPath $stage) { Remove-Item -LiteralPath $stage }
+    if (Test-Path -LiteralPath $stagedViewer) { [IO.Directory]::Delete($stagedViewer,$true) }
 }
-Remove-KoiosViewer
-$files = @('dashboard.py','popup.py','scan.ps1')
-$files += Get-ChildItem -LiteralPath (Join-Path $PSScriptRoot 'koios_sentinel') -File -Recurse |
-    Where-Object { $_.Extension -in '.py','.html','.css','.js','.txt' } |
-    ForEach-Object { $_.FullName.Substring($PSScriptRoot.Length + 1) }
-New-Item -ItemType File -Path $manifest | Out-Null
-foreach ($relative in $files) {
-    $destination = Join-Path $viewer $relative
-    [IO.Directory]::CreateDirectory([IO.Path]::GetDirectoryName($destination)) | Out-Null
-    [IO.File]::Copy((Join-Path $PSScriptRoot $relative),$destination)
-    Add-Content -LiteralPath $manifest -Value $relative -Encoding UTF8
-}
-$shortcut = $shell.CreateShortcut($link)
-$shortcut.TargetPath = $python
-$shortcut.Arguments = $arguments
-$shortcut.WorkingDirectory = $viewer
-$shortcut.Description = 'Koios Sentinel dashboard'
-$shortcut.Save()
+Remove-KoiosViewer $retired
+if (Test-Path -LiteralPath $retiredHash) { Remove-Item -LiteralPath $retiredHash }

@@ -1059,3 +1059,13 @@ after each exit. Recovery succeeded with the original repository unavailable
 and the old commit absent from the installation cache. The negative checks
 rejected a damaged snapshot and deployment drift. Live rollback remains
 disabled.
+
+### Windows viewer and worker rollback
+
+The Windows ZIP includes a checksum manifest for the dashboard, PowerShell
+scan controls and bundled viewer files. Linux PowerShell tests simulated
+the Windows identity, task scheduler and shortcuts. Corrupt incoming and
+backup viewer files were rejected. A failed shortcut save preserved both
+release pairs. Rollback restored both components. Native Windows testing
+is still outstanding. The Linux bundle passed the isolated installer
+lifecycle and both rebuilt archives matched the shared dashboard assets.

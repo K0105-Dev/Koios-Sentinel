@@ -53,7 +53,7 @@ $shell | Add-Member ScriptMethod CreateShortcut {
     param($file)
     $entry = [pscustomobject]@{File=$file; TargetPath=''; Arguments=''; Description=''; WorkingDirectory=''}
     if (Test-Path $file) { $entry = Get-Content $file -Raw | ConvertFrom-Json }
-    $entry | Add-Member ScriptMethod Save { $this | ConvertTo-Json | Set-Content $this.File }
+    $entry | Add-Member ScriptMethod Save { if ($global:failShortcut) { throw "Shortcut unavailable" }; $this | ConvertTo-Json | Set-Content $this.File }
     return $entry
 }
 '@
@@ -78,6 +78,8 @@ $shell | Add-Member ScriptMethod CreateShortcut {
         throw 'Manual scan failed'
     }
     if ((& $scan daily) -ne 'daily') { throw 'Daily schedule failed' }
+    Copy-Item -LiteralPath (Join-Path $work 'scan.ps1') -Destination $scan -Force
+    $initialViewer = (Get-FileHash $viewer).Hash
     $initial = (Get-FileHash $installed).Hash
     $global:koiosTestTask.State = 'Running'
     Assert-InstallerFailure remove 'Wait for the active observation to finish'
@@ -86,9 +88,38 @@ $shell | Add-Member ScriptMethod CreateShortcut {
     Assert-InstallerFailure install 'Payload checksum mismatch'
     $second = (Get-FileHash $payload).Hash
     Set-Content "$payload.sha256" $second
+    $dashboard = Join-Path $work 'dashboard.py'
+    Add-Content $dashboard '# Updated dashboard'
+    Assert-InstallerFailure install 'Viewer checksum mismatch'
+    if ((Get-FileHash $installed).Hash -ne $initial) { throw 'Damaged viewer changed worker' }
+    $updatedViewer = (Get-FileHash $dashboard).Hash
+    $checksums = Join-Path $work 'viewer.sha256'
+    $lines = (Get-Content $checksums) -replace '^.+  dashboard.py$', ($updatedViewer + '  dashboard.py')
+    Set-Content $checksums $lines
     & $installer install
     if ((Get-FileHash $installed).Hash -ne $second) { throw 'Upgrade failed' }
+    if ((Get-FileHash $viewer).Hash -ne $updatedViewer) { throw 'Viewer upgrade failed' }
+    $oldViewer = Join-Path (Split-Path $installed) 'previous-viewer/dashboard.py'
+    $global:failShortcut = $true
+    try {
+        & $installer install
+        throw 'Shortcut failure ignored'
+    } catch {
+        if ($_.Exception.Message -notlike '*Shortcut unavailable*') { throw }
+    }
+    $global:failShortcut = $false
+    if ((Get-FileHash $oldViewer).Hash -ne $initialViewer -or
+        (Get-FileHash $viewer).Hash -ne $updatedViewer -or
+        (Get-FileHash $backup).Hash -ne $initial -or (Get-FileHash $installed).Hash -ne $second) {
+        throw 'Failed shortcut creation changed the release or rollback pair'
+    }
+    $bytes = [IO.File]::ReadAllBytes($oldViewer)
+    Set-Content $oldViewer 'damaged'
+    Assert-InstallerFailure rollback 'Viewer checksum mismatch'
+    if ((Get-FileHash $installed).Hash -ne $second) { throw 'Damaged viewer allowed rollback' }
+    [IO.File]::WriteAllBytes($oldViewer,$bytes)
     & $installer rollback
+    if ((Get-FileHash $viewer).Hash -ne $initialViewer) { throw 'Viewer rollback failed' }
     if ((Get-FileHash $installed).Hash -ne $initial) { throw 'Rollback failed' }
     Assert-InstallerFailure rollback 'No previous release'
     & $installer install
