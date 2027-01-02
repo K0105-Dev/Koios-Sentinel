@@ -652,7 +652,10 @@ test('software review links to the inventory and filters changed offers', async 
   const outcomes = page.getByRole('region',{name:'Previous offers'});
   await expect(outcomes).toContainText('1 of 1 matched');
   await expect(outcomes.getByRole('table',{name:'Snap version checks'})).toContainText('1 (rev 41)');
-  await expect(outcomes.getByRole('table',{name:'Flatpak user commit prefixes'})).toContainText('stable · remote');
+  const commits = outcomes.getByRole('table',{name:'Flatpak user commits'});
+  await expect(commits).toContainText('stable · remote');
+  await expect(commits).toContainText('prefix match');
+  await expect(outcomes).toContainText('0 of 1 matched');
   const snapHistory = page.getByRole('table',{name:'Snap changes'});
   await expect(snapHistory).toContainText('Automatic refresh');
   await expect(snapHistory).toContainText('Error');

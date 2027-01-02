@@ -492,10 +492,16 @@ to contact configured remotes. Use `status` to inspect the setting or `off`
 to disable it. Koios runs [Flatpak remote-ls](https://docs.flatpak.org/en/latest/flatpak-command-reference.html#flatpak-remote-ls)
 with `--updates` separately for user and default system installations.
 Named installations and ambiguous results retain unknown status. A missing
-offer does not establish freshness. Later inventories compare installed commit
-prefixes with the last successful check for each installation, even with
-remote checks disabled. The origin, architecture and branch must also match.
-A prefix match cannot establish the full commit ID or who installed it.
+offer does not establish freshness. Koios requests full commit IDs for up to
+eight offers per inventory using `flatpak remote-info`. It limits local
+`flatpak info` lookups to 32 per inventory. Each lookup has a three-second
+timeout. These extra lookups share a ten-second budget.
+
+Later inventories compare installed commits with the last successful check
+for each installation, even with remote checks disabled. Full matches require
+the same app or runtime, origin, architecture, branch and full commit ID.
+The dashboard separates prefix matches from full matches. If a previously
+recorded full ID cannot be checked locally, the result stays unverified.
 No Flatpak offer is eligible for automatic installation.
 
 With Flatpak on PATH, run `python tests/flatpak_acceptance.py` from the

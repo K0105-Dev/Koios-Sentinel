@@ -3,6 +3,7 @@ from datetime import datetime
 import json
 from pathlib import Path
 import re
+import time
 
 from .events import new_report, finish_report
 from .system_snapshot import command
@@ -156,7 +157,52 @@ def flatpak_rows(text):
                    active_commit=active if re.fullmatch('[0-9a-f]{12,64}', active) else None)
 
 
-def check_flatpak_offers(store, report, runner):
+def flatpak_details(store, runner):
+    """Bound extra probes across both installations and honor mid-run opt-out."""
+    from .policy import Policy
+    paused = Policy(store).scan_controls()
+    remaining = {'info': 32, 'remote-info': 8}
+    remaining_time = 10.0
+    cache = {}
+
+    def probe(row, remote=False):
+        nonlocal remaining_time
+        kind = 'remote-info' if remote else 'info'
+        prefix = row.get('candidate_commit' if remote else 'active_commit')
+        origin = row['origin']
+        parts = (row['name'], row['arch'], row['branch'])
+        if (not prefix or row['installation'] not in ('user', 'system') or
+                not all(re.fullmatch(r'[A-Za-z0-9_][A-Za-z0-9_.-]*', v) for v in (*parts, origin))):
+            return None
+        ref = '/'.join(parts)
+        key = (kind, row['installation'], ref, origin, prefix)
+        if key in cache:
+            return cache[key]
+        if paused():
+            raise InterruptedError('Inventory paused by local controls')
+        if remaining_time < 0.1 or remaining[kind] == 0 or (remote and store.setting('flatpak_checks', False) is not True):
+            return None
+        remaining[kind] -= 1
+        argv = ['/usr/bin/flatpak', kind, '--' + row['installation'], '--show-ref', '--show-commit']
+        argv.extend(['--', origin, ref] if remote else ['--show-origin', '--', ref])
+        start = time.monotonic()
+        result = runner(argv, merge_errors=True, timeout=min(3, remaining_time))
+        remaining_time -= time.monotonic() - start
+        if paused():
+            raise InterruptedError('Inventory paused by local controls')
+        if not result['ok'] or (remote and store.setting('flatpak_checks', False) is not True):
+            return None
+        fields = result['text'].split()
+        if (len(fields) != (2 if remote else 3) or fields[0] not in ('app/' + ref, 'runtime/' + ref)
+                or (not remote and fields[1] != origin) or not fields[-1].startswith(prefix)
+                or not re.fullmatch('[0-9a-f]{64}', fields[-1])):
+            return None
+        cache[key] = fields[0], fields[-1]
+        return cache[key]
+    return probe
+
+
+def check_flatpak_offers(store, report, runner, probe):
     from .policy import Policy
     paused = Policy(store).scan_controls()
     rows = report['packages']['flatpak']
@@ -197,6 +243,10 @@ def check_flatpak_offers(store, report, runner):
             if key in offers:
                 row.update(state='review_required', candidate_commit=offers[key],
                            classification='unclassified', restart='unknown')
+                local = probe(row)
+                remote = probe(row, remote=True) if local else None
+                if local and remote and local[0] == remote[0]:
+                    row.update(flatpak_ref=local[0], active_commit=local[1], candidate_commit=remote[1])
             else:
                 row['state'] = 'flatpak_no_offer'
             counts['update_unknown'] -= 1
@@ -240,7 +290,7 @@ def offer_outcomes(previous, installed):
     return outcomes
 
 
-def flatpak_outcomes(previous, installed):
+def flatpak_outcomes(previous, installed, probe):
     def identity(row):
         return tuple(row[field] for field in ('name', 'installation', 'origin', 'arch', 'branch'))
 
@@ -255,12 +305,15 @@ def flatpak_outcomes(previous, installed):
         key = identity(offer)
         active = (current.get(key) or {}).get('active_commit')
         candidate = offer['candidate_commit']
+        if active and offer.get('flatpak_ref'):
+            local = probe(current[key])
+            active = local[1] if local and local[0] == offer['flatpak_ref'] else None
         if key not in current:
             state = 'not_listed'
         elif not active or len(active) != len(candidate):
             state = 'unverified'
         elif active == candidate:
-            state = 'matched'
+            state = 'matched' if len(active) == 64 else 'prefix_match'
         elif active == offer.get('active_commit'):
             state = 'unchanged'
         else:
@@ -270,7 +323,7 @@ def flatpak_outcomes(previous, installed):
     return outcomes
 
 
-def compare_flatpak(store, report):
+def compare_flatpak(store, report, probe):
     installed = report['packages']['flatpak']
     with store.connect() as db:
         for installation in ('user', 'system'):
@@ -281,15 +334,15 @@ def compare_flatpak(store, report):
                 ('$.flatpak_checked.' + installation, report['started_at'])).fetchone()
             if previous:
                 prior = [r for r in json.loads(previous[1]) if r['installation'] == installation]
-                outcomes = flatpak_outcomes(prior, installed)
+                outcomes = flatpak_outcomes(prior, installed, probe)
                 if outcomes:
                     report.setdefault('offer_outcomes', {})['flatpak_' + installation] = dict(
                         previous=previous[0], rows=outcomes)
 
 
-def compare_offers(store, report):
+def compare_offers(store, report, probe):
     if 'flatpak' in report['packages']:
-        compare_flatpak(store, report)
+        compare_flatpak(store, report, probe)
     for backend in ('apt', 'snap'):
         rows = report['packages'].get(backend)
         if rows is None:
@@ -345,6 +398,7 @@ def collect(store, runner=command, marker=Path('/run/reboot-required')):
     report['package_counts'] = counts
     report['limitations'] = ['APT uses cached metadata. Repository freshness is unknown.',
                              'A missing reboot marker cannot rule out pending restarts.']
+    probe = flatpak_details(store, runner)
     for backend, (argv, parser) in BACKENDS.items():
         if any(store.setting(key, False) for key in ('emergency_stop', 'maintenance_mode')):
             raise InterruptedError('Inventory paused by local controls')
@@ -364,7 +418,7 @@ def collect(store, runner=command, marker=Path('/run/reboot-required')):
         if backend == 'snap' and rows and store.setting('snap_checks', False) is True:
             check_snap_offers(store, report, runner)
         elif backend == 'flatpak' and rows and store.setting('flatpak_checks', False) is True:
-            check_flatpak_offers(store, report, runner)
+            check_flatpak_offers(store, report, runner, probe)
         elif backend != 'apt' and rows:
             report['skipped'].append(dict(path=backend, reason='Installed versions only. Update availability unknown.'))
     if report['packages'].get('snap'):
@@ -422,7 +476,7 @@ def collect(store, runner=command, marker=Path('/run/reboot-required')):
             report['findings'].append(dict(kind=key, summary=f'{counts[key]} {message}'))
     if report['restart'] == 'requested':
         report['findings'].append(dict(kind='restart', summary='System reboot marker is present'))
-    compare_offers(store, report)
+    compare_offers(store, report, probe)
     finish_report(report)
     store.save(report)
     store.prune()

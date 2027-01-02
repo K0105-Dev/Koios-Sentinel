@@ -26,6 +26,11 @@ class InventoryTests(unittest.TestCase):
                 self.assertEqual(argv, ['/usr/bin/snap', 'refresh', '--list'])
                 self.assertEqual(kwargs, dict(merge_errors=True))
                 raw = self.outputs['offers']
+            elif argv[0] == '/usr/bin/flatpak' and argv[1] in ('info', 'remote-info'):
+                self.assertEqual(kwargs, dict(merge_errors=True, timeout=3))
+                if argv[1] == 'remote-info':
+                    self.assertTrue(self.store.setting('flatpak_checks', False))
+                raw = self.outputs.get(argv[1])
             elif argv[0] == '/usr/bin/flatpak':
                 self.assertEqual(argv[1], 'remote-ls')
                 self.assertIn(argv[2], ('--user', '--system'))
@@ -88,7 +93,27 @@ class InventoryTests(unittest.TestCase):
         self.outputs['flatpak'] = updated + '\n' + updated
         self.assertEqual(outcome(), 'unverified')
         self.outputs['flatpak'] = updated
-        self.assertEqual(outcome(), 'matched')
+        self.assertEqual(outcome(), 'prefix_match')
+
+    def test_flatpak_full_commit_requires_matching_ref_and_local_evidence(self):
+        self.store.set_setting('flatpak_checks', True)
+        ref = 'runtime/personal/x86_64/stable'
+        old = 'abcdef123456' + '0' * 52
+        new = '123456abcdef' + '1' * 52
+        self.outputs['--user'] = 'personal\tx86_64\tstable\tprivate-origin\t' + new[:12]
+        self.outputs['info'] = f'{ref} private-origin {old}'
+        self.outputs['remote-info'] = f'{ref} {new}'
+        row = self.run_inventory()['packages']['flatpak'][0]
+        self.assertEqual(row['candidate_commit'], new)
+        self.store.set_setting('flatpak_checks', False)
+        self.outputs['flatpak'] = self.outputs['flatpak'].replace(old[:12], new[:12])
+        for evidence, expected in ((None, 'unverified'), (f'{ref} other {new}', 'unverified'),
+                                   (f'app/personal/x86_64/stable private-origin {new}', 'unverified'),
+                                   (f'{ref} private-origin {new[:-1]}2', 'different'),
+                                   (f'{ref} private-origin {new}', 'matched')):
+            self.outputs['info'] = evidence
+            result = self.run_inventory()['offer_outcomes']['flatpak_user']['rows'][0]
+            self.assertEqual(result['state'], expected)
 
     def test_flatpak_partial_or_ambiguous_results_stay_unknown(self):
         self.store.set_setting('flatpak_checks', True)

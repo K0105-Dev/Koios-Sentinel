@@ -41,7 +41,7 @@ def main():
         def runner(argv, **kwargs):
             if Path(argv[0]).name != 'flatpak':
                 return dict(ok=False, text='')
-            if argv[1] == 'remote-ls':
+            if argv[1] in ('remote-ls', 'remote-info'):
                 assert store.setting('flatpak_checks', False)
             return dict(ok=True, text=flatpak(*argv[1:]))
 
@@ -58,6 +58,8 @@ def main():
         report = inventory()
         row, = report['packages']['flatpak']
         assert row['state'] == 'review_required' and row['active_commit'] != row['candidate_commit']
+        assert len(row['candidate_commit']) == len(row['active_commit']) == 64
+        assert row['flatpak_ref'] == 'runtime/' + runtime
         assert target not in str(redacted(report))
         store.set_setting('flatpak_checks', False)
 
@@ -67,7 +69,7 @@ def main():
         assert outcome() == 'unchanged'
         flatpak('update', '--user', '--noninteractive', target)
         assert outcome() == 'matched'
-        print('Flatpak fixture passed: no offer, review, offline unchanged, offline prefix match')
+        print('Flatpak fixture passed: no offer, review, offline unchanged, offline full commit match')
 
 
 if __name__ == '__main__':
