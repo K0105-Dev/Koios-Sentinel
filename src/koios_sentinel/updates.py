@@ -1,4 +1,4 @@
-"""Observation-only APT transaction planning and exact preview revalidation."""
+"""Observation-only update planning and exact preview revalidation."""
 import hashlib
 import os
 from pathlib import Path
@@ -154,6 +154,52 @@ def inventory_preview(policy, report_id, package):
     return result
 
 
+def flatpak_preview(store, report_id, installation, ref, runner=command):
+    """Re-read one previously inventoried offer. Never authorize a transaction."""
+    from .inventory import flatpak_details
+    if (not isinstance(report_id, str) or not isinstance(ref, str) or not ref
+            or installation not in ('user', 'system') or store.setting('flatpak_checks', False) is not True):
+        raise ValueError('Select a Flatpak inventory offer with remote checks enabled.')
+    report = store.get(report_id)
+    if not report or report['event_type'] != 'inventory':
+        raise ValueError('Inventory report unavailable')
+    rows = [r for r in report['packages'].get('flatpak', []) if r.get('flatpak_ref') == ref
+            and r['installation'] == installation and r['state'] == 'review_required']
+    if len(rows) != 1:
+        raise ValueError('Select one Flatpak offer with full commit IDs.')
+    row, = rows
+    probe = flatpak_details(store, runner)
+    local = probe(row)
+    if (local != (ref, row['active_commit']) or row['active_commit'] == row['candidate_commit']
+            or probe(row, remote=True) != (ref, row['candidate_commit'])):
+        raise ValueError('Flatpak offer changed or unavailable. Collect a new inventory.')
+    return Action('install_update', ref, dict(
+        adapter='flatpak_review', simulation_only=True, report_id=report_id,
+        installation=installation, origin=row['origin'], urgency='unknown', restart='unknown',
+        changes=[dict(package=row['name'], architecture=row['arch'], branch=row['branch'],
+                      installed=row['active_commit'], candidate=row['candidate_commit'])],
+        recovery='Rollback availability unverified. Dependencies and permission changes have not been reviewed.'),
+        'Review one unclassified Flatpak offer. This decision cannot install software.',
+        requires_elevation=installation == 'system')
+
+
+def flatpak_version(action, runner):
+    params = action.parameters
+    change, = params['changes']
+    installation = params['installation']
+    if installation not in ('user', 'system'):
+        raise ValueError('Invalid Flatpak installation')
+    result = runner(['/usr/bin/flatpak', 'info', '--' + installation, '--show-ref', '--show-commit',
+                     '--show-origin', '--', action.target], merge_errors=True)
+    fields = result['text'].split() if result['ok'] else []
+    observed = (fields[2] if len(fields) == 3 and fields[:2] == [action.target, params['origin']]
+                and re.fullmatch('[0-9a-f]{64}', fields[2]) else None)
+    state = ('unverified' if not observed else 'matched' if observed == change['candidate']
+             else 'unchanged' if observed == change['installed'] else 'different')
+    return dict(package=change['package'], architecture=change['architecture'],
+                expected=change['candidate'], observed=observed, state=state)
+
+
 def definition_preview(runner=command):
     info = definitions(runner)
     if info['stale'] is None:
@@ -269,15 +315,16 @@ def verify_update(policy, request_id, runner=command, marker=Path('/run/reboot-r
                       age_hours=info['age_hours'], verified=state == 'advanced' and info['stale'] is False,
                       limitation='Local database only. This cannot confirm the latest available version, '
                                  'who refreshed it or whether running services reloaded it.')
-    elif action.operation == 'install_update' and adapter == 'apt_simulation' and changes:
-        checks = installed_versions(changes, runner)
+    elif action.operation == 'install_update' and adapter in ('apt_simulation', 'flatpak_review') and changes:
+        checks = ([flatpak_version(action, runner)] if adapter == 'flatpak_review'
+                  else installed_versions(changes, runner))
         matched = sum(row['state'] == 'matched' for row in checks)
         result = dict(request_id=request_id, fingerprint=request['fingerprint'], checks=checks,
                       matched=matched, total=len(checks), verified=matched == len(checks),
                       restart='requested' if marker.is_file() else 'unknown',
                       limitation='Version check only. This does not verify application health or who installed the packages.')
     else:
-        raise ValueError('Choose an approved APT or ClamAV review')
+        raise ValueError('Choose an approved APT, Flatpak or ClamAV review')
     with policy.store.connect() as db:
         db.execute('BEGIN IMMEDIATE')
         current = db.execute('SELECT state, action FROM action_requests WHERE id=?', (request_id,)).fetchone()
@@ -293,7 +340,7 @@ def reviewed_updates(store, page):
         raise ValueError('Invalid review page')
     where = """state='approved' AND (json_extract(action,'$.operation'),
         json_extract(action,'$.parameters.adapter')) IN (
-        ('install_update','apt_simulation'), ('refresh_definitions','clamav_definition_review'))"""
+        ('install_update','apt_simulation'), ('install_update','flatpak_review'), ('refresh_definitions','clamav_definition_review'))"""
     with store.connect() as db:
         db.execute('BEGIN')
         total = db.execute(f'SELECT count(*) FROM action_requests WHERE {where}').fetchone()[0]

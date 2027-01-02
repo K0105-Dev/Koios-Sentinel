@@ -109,6 +109,11 @@ def main(argv=None):
     quarantine.add_argument('report_id')
     quarantine.add_argument('finding', type=positive, help='finding number, starting at 1')
     quarantine.add_argument('--request', action='store_true', help='record a review-only request')
+    flatpak = commands.add_parser('flatpak-preview', help='recheck an exact Flatpak inventory offer')
+    flatpak.add_argument('report_id')
+    flatpak.add_argument('installation', choices=('user', 'system'))
+    flatpak.add_argument('ref', help='full flatpak_ref from the inventory')
+    flatpak.add_argument('--request', action='store_true', help='queue this offer for review only')
     definitions = commands.add_parser('definition-preview', help='review local ClamAV definition refresh scope')
     definitions.add_argument('--request', action='store_true', help='record a review-only request')
     auth = commands.add_parser('auth-check', help='test polkit for an approved APT or ClamAV review without installation')
@@ -518,6 +523,12 @@ def main(argv=None):
             result = verify_update(policy, args.request_id)
             print(json.dumps(result, indent=2))
             return 0 if result['verified'] else 1
+        elif args.command == 'flatpak-preview':
+            from .updates import flatpak_preview
+            guard = policy.scan_controls()
+            action = flatpak_preview(store, args.report_id, args.installation, args.ref)
+            result = policy.request(action, review_guard=guard) if args.request else policy.preview(action)
+            print(json.dumps(result, indent=2))
         elif args.command in ('update-preview', 'definition-preview'):
             from .updates import apt_preview, definition_preview
             if store.setting('emergency_stop', False):

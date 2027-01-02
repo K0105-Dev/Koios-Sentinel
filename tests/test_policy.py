@@ -44,6 +44,26 @@ class PolicyTests(unittest.TestCase):
         self.assertEqual(new['state'], 'pending')
         self.assertNotEqual(new['id'], request['id'])
 
+    def test_maintenance_blocks_approval_even_after_quick_resume(self):
+        from unittest.mock import patch
+        action = replace(self.action, parameters={'adapter': 'apt_simulation'})
+        request = self.policy.request(action)
+        def interrupted(target):
+            self.policy.control('maintenance_mode', True)
+            self.policy.control('maintenance_mode', False)
+            return action
+        with patch('koios_sentinel.updates.apt_preview', side_effect=interrupted):
+            result = self.policy.decide(request['id'], request['fingerprint'], True)
+        self.assertEqual(result['state'], 'cancelled')
+        self.policy.control('maintenance_mode', True)
+        request = self.policy.request(action)
+        with patch('koios_sentinel.updates.apt_preview') as simulate:
+            result = self.policy.decide(request['id'], request['fingerprint'], True)
+            simulate.assert_not_called()
+        self.assertEqual(result['state'], 'cancelled')
+        request = self.policy.request(action)
+        self.assertEqual(self.policy.decide(request['id'], request['fingerprint'], False)['state'], 'denied')
+
     def test_denied_and_expired_requests(self):
         request = self.policy.request(self.action)
         self.assertEqual(self.policy.decide(request['id'], request['fingerprint'], False)['state'], 'denied')

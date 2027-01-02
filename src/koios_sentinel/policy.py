@@ -160,12 +160,14 @@ class Policy:
         """Record a decision for the displayed preview, never an execution grant."""
         if type(approve) is not bool:
             raise ValueError('An explicit approve/deny decision is required')
+        interrupted = self.scan_controls()
         preview = self.get(request_id)
         action = Action(**preview['action'])
         verified = action.fingerprint() == preview['fingerprint'] and classify(action)['level'] == preview['level']
-        if (approve and verified and not self.store.setting('emergency_stop', False) and preview['state'] == 'pending' and not preview['expired']
+        if (approve and verified and not interrupted() and preview['state'] == 'pending' and not preview['expired']
                 and fingerprint == preview['fingerprint'] and (action.operation, action.parameters.get('adapter')) in (
-                    ('install_update', 'apt_simulation'), ('refresh_definitions', 'clamav_definition_review'),
+                    ('install_update', 'apt_simulation'), ('install_update', 'flatpak_review'),
+                    ('refresh_definitions', 'clamav_definition_review'),
                     ('quarantine', 'clamav_quarantine_review'), ('quarantine', 'owner_file_move'),
                     ('restore', 'owner_file_move'))):
             from .updates import apt_preview, definition_preview
@@ -173,6 +175,10 @@ class Policy:
                 if action.parameters.get('adapter') == 'owner_file_move':
                     from .vault import revalidate
                     current = revalidate(self.store, action)
+                elif action.parameters.get('adapter') == 'flatpak_review':
+                    from .updates import flatpak_preview
+                    current = flatpak_preview(self.store, action.parameters.get('report_id'),
+                                              action.parameters.get('installation'), action.target)
                 elif action.operation == 'quarantine':
                     from .quarantine import quarantine_preview
                     current = quarantine_preview(self.store, action.parameters.get('report_id'),
@@ -199,7 +205,7 @@ class Policy:
                 state = 'denied'
             elif not verified or row[3] != action.canonical() or row[4] != preview['level']:
                 state = 'invalidated'
-            elif db.execute("SELECT 1 FROM settings WHERE key='emergency_stop' AND value='true'").fetchone():
+            elif interrupted():
                 state = 'cancelled'
             else:
                 state = 'approved'

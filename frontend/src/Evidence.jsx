@@ -54,14 +54,16 @@ export function Inventory({report, api, stopped}) {
   const [error, setError] = useState('');
   const result = useRef(null);
   const [definitionMode, setDefinitionMode] = useState(false);
-  async function simulate(name) {
+  async function simulate(name, flatpak) {
     setDefinitionMode(!name);
     if (name) result.current.scrollIntoView({block:"start"});
     setPending(name || "ClamAV definitions");
     setError('');
     setPreview(null);
     try {
-      setPreview(await api(name ? 'update-preview' : 'definition-preview', {method:'POST', body:JSON.stringify({report_id:report.id, package:name})}));
+      const endpoint = flatpak ? 'flatpak-preview' : name ? 'update-preview' : 'definition-preview';
+      const scope = flatpak ? {ref:flatpak.flatpak_ref, installation:flatpak.installation} : {package:name};
+      setPreview(await api(endpoint, {method:'POST', body:JSON.stringify({report_id:report.id, ...scope})}));
     } catch (e) { setError(e.message); }
     finally { setPending(''); }
   }
@@ -72,6 +74,9 @@ export function Inventory({report, api, stopped}) {
     .map(p => [p.name, source === 'flatpak' ? [source, p.installation, p.origin].filter(Boolean).join(' · ') : source,
       p.arch ? [p.arch, p.branch].join(' / ') : p.architecture || p.branch || p.revision, p.version,
       p.candidate_revision ? p.candidate + ' (rev ' + p.candidate_revision + ')' : p.candidate_commit || p.candidate, states[p.state], p.classification, p.restart,
+      source === 'flatpak' && p.flatpak_ref && p.state === 'review_required' ?
+        <button disabled={!!pending || stopped} aria-label={'Preview Flatpak ' + p.name}
+          onClick={() => simulate(p.name, p)}>Preview</button> :
       source === 'apt' && p.state === 'review_required' ?
         <button disabled={!!pending || stopped} aria-label={'Preview ' + p.name} onClick={() => simulate(p.name)}>Preview</button> : '—']));
   return <section aria-label="Software evidence">
@@ -270,9 +275,13 @@ function QueueReview({preview, api}) {
     setBusy(true);
     setError('');
     const body = {report_id:preview.report_id, sequence:preview.sequence, fingerprint:preview.fingerprint};
-    if (!preview.freshclam) body.package = preview.action.target;
+    const flatpak = preview.action.parameters.adapter === 'flatpak_review';
+    if (flatpak) {
+      body.ref = preview.action.target;
+      body.installation = preview.action.parameters.installation;
+    } else if (!preview.freshclam) body.package = preview.action.target;
     try {
-      setResult(await api(preview.sequence ? 'weekly-request' : 'update-request', {method:'POST',body:JSON.stringify(body)}));
+      setResult(await api(flatpak ? 'flatpak-request' : preview.sequence ? 'weekly-request' : 'update-request', {method:'POST',body:JSON.stringify(body)}));
     } catch (e) { setError(e.message); }
     finally { setBusy(false); }
   }
@@ -303,6 +312,17 @@ export function DefinitionReview({preview, close, api}) {
 }
 
 export function UpdateReview({preview, close, api}) {
+  const info = preview.action.parameters;
+  if (info.adapter === 'flatpak_review') return <section aria-label="Flatpak preview" className="notice">
+    <h3>{preview.action.target}</h3>
+    <p>{info.installation} installation · {info.origin} · Unclassified · Urgency and restart needs unknown</p>
+    <p>Installed commit <code>{info.changes[0].installed}</code></p>
+    <p>Offered commit <code>{info.changes[0].candidate}</code></p>
+    <p>{info.recovery}</p>
+    {preview.action.requires_elevation && <p>System changes require fresh administrator authentication.</p>}
+    <QueueReview key={preview.fingerprint} preview={preview} api={api}/>
+    <button onClick={close}>Close preview</button>
+  </section>;
   return <section aria-label="Update preview" className="notice">
       <h3>Simulated upgrade for {preview.action.target}</h3>
       <p>No packages were changed. Installation would require owner approval and fresh system authentication.</p>

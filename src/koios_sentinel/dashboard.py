@@ -186,7 +186,7 @@ class Handler(BaseHTTPRequestHandler):
             return
         path = unquote(urlsplit(self.path).path)
         diagnose = path in ('/api/diagnose', '/api/recheck', '/api/incident-outcome') and self.server.defender_state is None
-        preview = path in ('/api/update-preview', '/api/definition-preview', '/api/update-request', '/api/weekly-request', '/api/update-verify') and self.server.defender_state is None
+        preview = path in ('/api/flatpak-preview', '/api/flatpak-request', '/api/update-preview', '/api/definition-preview', '/api/update-request', '/api/weekly-request', '/api/update-verify') and self.server.defender_state is None
         control = path == '/api/defender-control' and self.server.defender_state is not None
         linux_control = path == '/api/observation-control' and self.server.defender_state is None
         device = path in ('/api/devices/export', '/api/devices/import', '/api/devices/forget')
@@ -292,6 +292,11 @@ class Handler(BaseHTTPRequestHandler):
                 definitions = path == '/api/definition-preview'
                 verify = path == '/api/update-verify'
                 expected = {'request_id', 'fingerprint'} if verify else {'report_id'} if definitions else {'report_id', 'package'}
+                flatpak = path in ('/api/flatpak-preview', '/api/flatpak-request')
+                if flatpak:
+                    expected = {'report_id', 'installation', 'ref'}
+                    if path == '/api/flatpak-request':
+                        expected.add('fingerprint')
                 weekly = path == '/api/weekly-request'
                 if weekly:
                     expected = {'sequence', 'package', 'fingerprint'}
@@ -307,7 +312,17 @@ class Handler(BaseHTTPRequestHandler):
                     self.send_body(409, {'error': 'Another preview is running.'})
                     return
                 try:
-                    if weekly:
+                    if flatpak:
+                        from .updates import flatpak_preview
+                        policy = self.server.policy
+                        guard = policy.scan_controls()
+                        fingerprint = body.pop('fingerprint', None)
+                        action = flatpak_preview(policy.store, **body)
+                        if guard() or (fingerprint and fingerprint != action.fingerprint()):
+                            raise ValueError('Flatpak review changed or interrupted. Preview again.')
+                        result = (policy.request(action, review_guard=guard) if fingerprint else
+                                  dict(policy.preview(action), report_id=body['report_id']))
+                    elif weekly:
                         from .maintenance import queue_plan
                         result = queue_plan(self.server.policy, **body)
                     elif queue:

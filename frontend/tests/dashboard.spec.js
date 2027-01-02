@@ -775,3 +775,38 @@ test('desktop scan controls submit only explicit scan and schedule choices', asy
   await expect(panel.getByLabel('Scan frequency')).toHaveValue('weekly');
   expect(actions).toEqual(['start','weekly']);
 });
+
+test('Flatpak queues the displayed installation and fingerprint only', async ({page}) => {
+  const ref = 'app/org.example.Reader/x86_64/stable';
+  const scope = {report_id:'inventory', installation:'user', ref};
+  await page.route('**/api/status', async route => {
+    const response = await route.fetch();
+    await route.fulfill({response,json:{...await response.json(),maintenance_mode:false,emergency_stop:false}});
+  });
+  await page.route('**/api/reports/*', async route => {
+    const response = await route.fetch();
+    const report = await response.json();
+    scope.report_id = report.id;
+    report.packages.flatpak = [{name:'org.example.Reader', flatpak_ref:ref, installation:'user',
+      state:'review_required', origin:'fixture', branch:'stable', arch:'x86_64'}];
+    await route.fulfill({response,json:report});
+  });
+  await page.route('**/api/flatpak-preview', route => {
+    expect(route.request().postDataJSON()).toEqual(scope);
+    return route.fulfill({json:{report_id:scope.report_id,fingerprint:'displayed',action:{target:ref,
+      parameters:{adapter:'flatpak_review',installation:'user',origin:'fixture',
+        changes:[{installed:'a'.repeat(64),candidate:'b'.repeat(64)}]}}}});
+  });
+  await page.route('**/api/flatpak-request', route => {
+    expect(route.request().postDataJSON()).toEqual({...scope,fingerprint:'displayed'});
+    return route.fulfill({json:{expires_at:'2027-01-02T00:00:00Z'}});
+  });
+  await page.goto('/#token=fixture-session');
+  await page.getByRole('row').filter({hasText:'Software inventory'}).getByRole('button').click();
+  await page.getByLabel('Search packages').fill('Reader');
+  await page.getByRole('button',{name:'Preview Flatpak org.example.Reader'}).click();
+  const panel = page.getByRole('region',{name:'Flatpak preview'});
+  await expect(panel).toContainText('b'.repeat(64));
+  await panel.getByRole('button',{name:'Queue for review'}).click();
+  await expect(panel).toContainText('Queued for review');
+});

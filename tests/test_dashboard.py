@@ -203,6 +203,26 @@ class DashboardTests(unittest.TestCase):
             self.assertEqual(json.loads(body)['state'], 'pending')
             simulate.assert_called_once_with('editor')
 
+    def test_flatpak_request_binds_the_displayed_fingerprint(self):
+        from unittest.mock import patch
+        from koios_sentinel.policy import Action
+        ref = 'app/org.example.Reader/x86_64/stable'
+        scope = dict(report_id='inventory', installation='user', ref=ref)
+        def post(name, **extra):
+            return self.request('/api/flatpak-' + name, method='POST',
+                headers={'Content-Type':'application/json'}, data=json.dumps(scope | extra).encode())[0]
+        action = Action('install_update', ref, dict(adapter='flatpak_review'), 'test')
+        self.assertEqual(post('preview'), 400)
+        with patch('koios_sentinel.updates.flatpak_preview', return_value=action) as probe:
+            self.assertEqual(post('preview', origin='other'), 400)
+            probe.assert_not_called()
+            self.assertEqual(post('preview'), 200)
+            probe.assert_called_once_with(self.store, **scope)
+            self.assertEqual(post('request', fingerprint='stale'), 400)
+            self.assertEqual(post('request', fingerprint=action.fingerprint()), 200)
+            self.assertEqual(post('request', fingerprint=action.fingerprint()), 400)
+        self.assertEqual(self.server.policy.open_requests()['total'], 1)
+
     def test_offer_preview(self):
         from unittest.mock import patch
         from koios_sentinel.inventory import collect

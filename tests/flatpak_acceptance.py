@@ -6,7 +6,11 @@ import subprocess
 from tempfile import TemporaryDirectory
 import time
 
+from unittest.mock import patch
+
 from koios_sentinel.inventory import collect
+from koios_sentinel.policy import Policy
+from koios_sentinel.updates import flatpak_preview, verify_update, reviewed_updates
 from koios_sentinel.store import Store, redacted
 
 
@@ -67,9 +71,33 @@ def main():
             return inventory()['offer_outcomes']['flatpak_user']['rows'][0]['state']
 
         assert outcome() == 'unchanged'
+        policy = Policy(store)
+        store.set_setting('flatpak_checks', True)
+
+        def request_review(inventory_report):
+            action = flatpak_preview(store, inventory_report['id'], 'user', row['flatpak_ref'], runner)
+            request = policy.request(action)
+            assert request['level'] == 'restricted'
+            return request['id'], request['fingerprint']
+
+        def decide(request):
+            with patch('koios_sentinel.updates.flatpak_preview',
+                       side_effect=lambda *args: flatpak_preview(*args, runner=runner)):
+                return policy.decide(*request, True)['state']
+
+        stale = request_review(report)
+        time.sleep(1)
+        publish('3')
+        assert decide(stale) == 'invalidated'
+        current = request_review(inventory())
+        assert decide(current) == 'approved'
+        store.set_setting('flatpak_checks', False)
+        assert reviewed_updates(store, 1)['total'] == 1
+        assert not verify_update(policy, current[0], runner)['verified']
         flatpak('update', '--user', '--noninteractive', target)
+        assert verify_update(policy, current[0], runner)['verified']
         assert outcome() == 'matched'
-        print('Flatpak fixture passed: no offer, review, offline unchanged, offline full commit match')
+        print('Flatpak fixture passed: no offer, review, changed offer invalidated, fresh review, offline full commit match')
 
 
 if __name__ == '__main__':

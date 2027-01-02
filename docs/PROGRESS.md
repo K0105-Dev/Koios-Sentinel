@@ -1040,3 +1040,12 @@ required fresh authentication, and an unanswered prompt timed out. The
 test verified each helper exit status. Both private authority tests and
 all 261 Python tests passed. The guest supplies a rule for its test account.
 Stock desktop session behavior remains unverified.
+
+### Flatpak review and offline verification
+
+A temporary file-only Flatpak repository supplied three runtime commits.
+Publishing the third commit invalidated a pending review of the second.
+A fresh review passed. Offline checks distinguished the original installation
+from the exact reviewed commit after the test updated its disposable runtime.
+The review path has no installation authority. Dependencies, permission
+changes, trust and rollback still require separate evaluation.

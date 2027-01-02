@@ -689,6 +689,29 @@ most 48 hours. An unchanged, older, stale or undated database returns 1.
 A failed version probe returns 2. The check cannot establish whether the
 latest published definitions are installed or a running service reloaded them.
 
+#### Flatpak commit checks
+
+With Flatpak remote checks enabled, select **Preview** on an inventory
+offer with full commit IDs. Inspect the installation, origin, app or
+runtime reference and both commits. **Queue for review** rechecks the
+offer before recording a pending request. The equivalent command uses the
+`flatpak_ref` field from the local inventory report.
+
+```sh
+koios-sentinel flatpak-preview REPORT_ID user REF --request
+koios-sentinel decide REQUEST_ID FINGERPRINT approve
+koios-sentinel update-verify REQUEST_ID
+```
+
+Use `system` for a system installation or `deny` to decline. Approval
+rechecks the installed and offered commits. A changed or unavailable offer
+invalidates the request. This review covers one reference. It cannot authorize
+an installation, assess permission changes or verify dependencies.
+
+After an external update, **Activity log → Reviewed updates → Verify installed
+versions** checks the full commit, origin and reference locally, even with
+remote checks disabled. Unavailable or conflicting evidence stays unverified.
+
 #### APT package checks
 
 On Linux, open **Activity log → Reviewed updates** and select **Verify
