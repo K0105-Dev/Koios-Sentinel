@@ -1,0 +1,43 @@
+#!/bin/sh
+[ "$$" = 1 ] && [ -f /koios-disposable-guest ] || exit 1
+/bin/busybox --install -s /bin
+export PATH=/usr/bin:/bin LC_ALL=C HOME=/tmp
+mount -t devtmpfs devtmpfs /dev
+mkdir /dev/pts /run/dbus /run/polkit /run/polkit-1 /run/polkit-1/rules.d
+mount -t devpts devpts /dev/pts
+mount -t proc proc /proc
+mount -t sysfs sysfs /sys
+chmod 1777 /tmp
+hostname koios-test
+cat >/etc/passwd <<'EOF'
+root:x:0:0:root:/:/bin/sh
+polkitd:x:500:500:polkit:/tmp:/bin/false
+tester:x:1000:1000:tester:/tmp:/bin/sh
+EOF
+echo 'root:x:0:
+polkitd:x:500:
+tester:x:1000:' >/etc/group
+echo 'auth required pam_unix.so
+account required pam_unix.so' >/etc/pam.d/polkit-1
+echo "passwd: files
+shadow: files
+group: files" >/etc/nsswitch.conf
+touch /etc/pam.d/other
+echo 11111111111111111111111111111111 >/etc/machine-id
+cat >/etc/polkit-1/rules.d/01-test.rules <<'EOF'
+polkit.addAdminRule(function(action, subject) {return ["unix-user:root"];});
+polkit.addRule(function(action, subject) {
+    if (subject.user == "tester" && (action.id == "org.koios.sentinel.check-apt" ||
+        action.id == "org.koios.sentinel.check-definitions")) return polkit.Result.AUTH_ADMIN;
+});
+EOF
+cat >/etc/bus.conf <<'EOF'
+<busconfig><type>system</type><listen>unix:path=/run/dbus/system_bus_socket</listen>
+<auth>EXTERNAL</auth><policy context="default"><allow user="*"/><allow own="*"/>
+<allow send_destination="*"/><allow receive_sender="*"/></policy></busconfig>
+EOF
+dbus-daemon --config-file=/etc/bus.conf --fork
+/usr/lib/polkit-1/polkitd --no-debug &
+sleep 1
+python3 -u /guest.py
+poweroff -f

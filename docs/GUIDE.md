@@ -644,6 +644,19 @@ denial outside an active desktop session without prompting the owner.
 Run `PYTHONPATH=src /usr/bin/python3 tests/polkit_cancel_acceptance.py`
 for a private test authority that checks cancellation on pipe closure and timeout.
 
+Run `bash tests/auth_vm/acceptance.sh` as a regular user to exercise real
+terminal prompts in a diskless guest with no network. The script expects
+x86-64 Debian-style paths, KVM access, a readable running kernel in
+`/boot`, QEMU, cpio, BusyBox, Python 3.14 with PyGObject, D-Bus, PAM and
+polkit with pkttyagent and a socket-activated agent helper.
+
+The guest supervisor generates a temporary password after forking the
+client and types it into the agent prompt with echo disabled. Expect PAM
+errors for the wrong password and unanswered prompt. Look for
+`KOIOS_AUTH_OK` and exit code 0. A guest rule requests authentication for
+both checks without a desktop session. This leaves the host policy untouched
+and does not test graphical prompts or install updates.
+
 ### Verify installed versions after a reviewed update
 
 For an approved ClamAV definition review, open **Activity log → Reviewed

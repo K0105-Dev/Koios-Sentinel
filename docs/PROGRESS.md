@@ -1030,5 +1030,13 @@ non-session checks. A private authority verified timeout, stop and
 denial for each action. The installed CLI adapter used the local
 ClamAV version and recorded cancellation in a disposable review.
 All 261 Python tests and Linux bundle checks passed. No system policy
-was registered. Successful interactive authentication is still unverified
-and these checks cannot install software or definitions.
+was registered. These checks cannot install software or definitions.
+
+### Interactive Linux authentication in KVM
+
+The diskless guest passed five real pkttyagent and PAM challenges. A wrong
+password was denied, two consecutive APT checks and one ClamAV check each
+required fresh authentication, and an unanswered prompt timed out. The
+test verified each helper exit status. Both private authority tests and
+all 261 Python tests passed. The guest supplies a rule for its test account.
+Stock desktop session behavior remains unverified.
