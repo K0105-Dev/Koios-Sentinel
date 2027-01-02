@@ -1069,3 +1069,13 @@ backup viewer files were rejected. A failed shortcut save preserved both
 release pairs. Rollback restored both components. Native Windows testing
 is still outstanding. The Linux bundle passed the isolated installer
 lifecycle and both rebuilt archives matched the shared dashboard assets.
+
+### Windows installation verification
+
+The ZIP now includes a read-only installation check. Linux PowerShell
+simulation covered daily and weekly tasks, an unexpected interval or day,
+a changed shortcut and an extra viewer file. The packaged dashboard served
+its web assets, denied an unauthenticated status request and accepted the
+private session. The packaged viewer import and host-built worker tests
+passed. The real Windows Task Scheduler, shortcut launch and Defender scan
+still require Windows acceptance.

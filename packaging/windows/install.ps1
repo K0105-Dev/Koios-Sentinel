@@ -1,5 +1,5 @@
 [CmdletBinding()]
-param([Parameter(Mandatory)][ValidateSet('install','rollback','remove')][string]$Operation)
+param([Parameter(Mandatory)][ValidateSet('install','rollback','remove','verify')][string]$Operation)
 $ErrorActionPreference = 'Stop'
 if ($env:OS -ne 'Windows_NT') { throw 'Windows is required' }
 $identity = [Security.Principal.WindowsIdentity]::GetCurrent()
@@ -43,7 +43,7 @@ function Get-KoiosViewerFiles($Directory, [switch]$Verify) {
     if (!(Test-Path -LiteralPath $manifest -PathType Leaf)) { throw 'Viewer checksums unavailable' }
     $files = @{}
     foreach ($line in (Get-Content -LiteralPath $manifest)) {
-        if ($line -notmatch '^([a-f0-9]{64})  (dashboard\.py|popup\.py|scan\.ps1|koios_sentinel/(?:web/(?:assets/)?)?[a-zA-Z0-9_.-]+)$') {
+        if ($line -notmatch '^([a-f0-9]{64})  (dashboard\.py|popup\.py|scan\.ps1|schedule\.ps1|koios_sentinel/(?:web/(?:assets/)?)?[a-zA-Z0-9_.-]+)$') {
             throw 'Invalid viewer manifest'
         }
         $relative = $Matches[2]
@@ -77,6 +77,35 @@ function Remove-KoiosViewer($Directory) {
             [IO.Directory]::Delete($folder)
         }
     }
+}
+if ($Operation -eq 'verify') {
+    . (Join-Path $PSScriptRoot 'schedule.ps1')
+    $frequency = Get-KoiosScanFrequency $task $identity
+    $python = (Get-Command python.exe -CommandType Application | Select-Object -First 1).Source
+    if (!$owned -or $existing.TargetPath -ne $python -or $existing.WorkingDirectory -ne $viewer) {
+        throw 'Desktop shortcut mismatch'
+    }
+    $expected = (Get-Content -LiteralPath (Join-Path $PSScriptRoot 'koios-service.exe.sha256') -Raw).Trim()
+    if ((Get-FileHash -LiteralPath $exe -Algorithm SHA256).Hash -ne $expected) {
+        throw 'Installed worker checksum mismatch'
+    }
+    $release = Get-KoiosViewerFiles $PSScriptRoot -Verify
+    $active = Get-KoiosViewerFiles $viewer -Verify
+    if ($active.Count -ne $release.Count) { throw 'Installed viewer differs from this release' }
+    foreach ($file in $release.Keys) {
+        if ($active[$file] -ne $release[$file]) { throw 'Installed viewer differs from this release' }
+    }
+    foreach ($entry in (Get-ChildItem -LiteralPath $viewer -Force -Recurse)) {
+        if ($entry.Attributes -band [IO.FileAttributes]::ReparsePoint) { throw 'Unexpected viewer link' }
+        $relative = $entry.FullName.Substring($viewer.Length + 1).Replace('\','/')
+        if (!$entry.PSIsContainer -and $relative -ne 'viewer.sha256' -and !$release.ContainsKey($relative)) {
+            throw 'Unexpected installed viewer file'
+        }
+    }
+    & $python -I -B -S (Join-Path $PSScriptRoot 'verify.py') $frequency
+    if ($LASTEXITCODE) { throw 'Dashboard verification failed' }
+    [pscustomobject]@{ Worker='verified'; Viewer='verified'; Shortcut='verified'; Schedule=$frequency; Dashboard='verified' }
+    return
 }
 if ((Test-Path -LiteralPath $viewer) -and !(Test-Path -LiteralPath (Join-Path $viewer 'viewer.sha256'))) {
     if (!(Test-Path -LiteralPath $legacy -PathType Leaf)) { throw 'Existing viewer is unmanaged' }

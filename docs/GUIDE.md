@@ -862,6 +862,24 @@ desktop shortcut to view reports and request a Defender scan with **Scan now**.
 Keep the console open during use. **Scan frequency** and **Save schedule**
 select daily or Monday at 09:00. The controls require access to the installed
 task and permission to run the bundled PowerShell script.
+
+### Verify a Windows installation
+
+From the same extracted release, run `./install.ps1 verify` while the task
+is idle. It compares the installed worker and viewer against the release,
+checks the desktop shortcut and scheduled task, then starts a temporary
+loopback dashboard with an empty database. It checks that anonymous status
+requests are rejected, verifies the web assets and confirms the dashboard
+can read the schedule. It does not run a scan or change the schedule.
+
+On the second laptop, also open the desktop shortcut, confirm **Scan now**
+produces fresh reports for Downloads and the temporary folder, and inspect
+the outcomes. Change **Scan frequency**, save and repeat verification.
+Restore the desired schedule. A passing installation check alone cannot
+establish that Defender ran or the reports have complete coverage.
+
+### Upgrade or remove the Windows preview
+
 Close the viewer before upgrading. The installer checks the incoming
 worker, dashboard, scan controls and web assets before replacing them.
 It retains the previous worker and viewer together. Run

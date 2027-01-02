@@ -14,7 +14,7 @@ function New-ScheduledTaskAction { param($Execute,$Argument) @{Execute=$Execute;
 function New-ScheduledTaskTrigger {
     param([switch]$Daily,[switch]$Weekly,$DaysOfWeek,$At)
     $class = if ($Daily) { 'MSFT_TaskDailyTrigger' } else { 'MSFT_TaskWeeklyTrigger' }
-    @{CimClass=@{CimClassName=$class}; At=$At}
+    @{CimClass=@{CimClassName=$class}; At=$At; Enabled=$true; StartBoundary="2027-01-01T09:00:00"; DaysInterval=1; DaysOfWeek=2; WeeksInterval=1}
 }
 function Set-ScheduledTask {
     param($TaskName,$TaskPath,$Trigger)
@@ -22,12 +22,12 @@ function Set-ScheduledTask {
     $global:koiosTestTask
 }
 function Start-ScheduledTask { param($TaskName,$TaskPath) $global:startedTask = $TaskName }
-function New-ScheduledTaskPrincipal { param($UserId,$LogonType,$RunLevel) @{RunLevel=$RunLevel; UserId=$UserId} }
-function New-ScheduledTaskSettingsSet { param([switch]$StartWhenAvailable,$MultipleInstances,$ExecutionTimeLimit) }
+function New-ScheduledTaskPrincipal { param($UserId,$LogonType,$RunLevel) @{RunLevel=$RunLevel; UserId=$UserId; LogonType=$LogonType} }
+function New-ScheduledTaskSettingsSet { param([switch]$StartWhenAvailable,$MultipleInstances,$ExecutionTimeLimit) @{StartWhenAvailable=$StartWhenAvailable; MultipleInstances=$MultipleInstances} }
 function Register-ScheduledTask {
     param($TaskName,$TaskPath,$Action,$Trigger,$Principal,$Settings)
     if ($global:koiosFailRegistration) { throw 'Simulated registration failure' }
-    $global:koiosTestTask = [pscustomobject]@{TaskName=$TaskName; Actions=@($Action); Principal=$Principal; Triggers=@($Trigger); State='Ready'}
+    $global:koiosTestTask = [pscustomobject]@{TaskName=$TaskName; Actions=@($Action); Principal=$Principal; Triggers=@($Trigger); Settings=$Settings; State='Ready'}
 }
 function Unregister-ScheduledTask { param($TaskName,$TaskPath,[switch]$Confirm) $global:koiosTestTask = $null }
 function Assert-InstallerFailure($operation,$message) {
@@ -69,11 +69,39 @@ $shell | Add-Member ScriptMethod CreateShortcut {
     if (!(Test-Path $viewer) -or (Get-Content $link -Raw | ConvertFrom-Json).Arguments -ne ('-B "' + $viewer + '"')) {
         throw 'Missing desktop viewer'
     }
+    $summary = & $installer verify
+    if ($summary.Dashboard -ne 'verified' -or $summary.Schedule -ne 'daily') { throw 'Verification failed' }
+    $global:koiosTestTask.Triggers[0].DaysInterval = 2
+    Assert-InstallerFailure verify 'Unexpected daily interval'
+    $global:koiosTestTask.Triggers[0].DaysInterval = 1
+    $global:koiosTestTask.Triggers = @(New-ScheduledTaskTrigger -Weekly -DaysOfWeek Monday -At '09:00')
+    if ((& $installer verify).Schedule -ne 'weekly') { throw 'Weekly verification failed' }
+    $global:koiosTestTask.Triggers = @(New-ScheduledTaskTrigger -Daily -At '09:00')
+    if ($global:startedTask) { throw 'Verification launched a scan' }
+    $extra = Join-Path (Split-Path $viewer) 'unexpected.py'
+    Set-Content $extra 'unmanaged'
+    Assert-InstallerFailure verify 'Unexpected installed viewer file'
+    Remove-Item -LiteralPath $extra
+    $saved = Get-Content $link -Raw
+    $bad = $saved | ConvertFrom-Json
+    $bad.TargetPath = 'unmanaged'
+    $bad | ConvertTo-Json | Set-Content $link
+    Assert-InstallerFailure verify 'Desktop shortcut mismatch'
+    Set-Content $link $saved
     $scan = Join-Path (Split-Path $viewer) 'scan.ps1'
     $script = [IO.File]::ReadAllText($scan).Replace('[Security.Principal.WindowsIdentity]::GetCurrent()', '@{Name="fixture";User=@{Value="fixture"}}')
     [IO.File]::WriteAllText($scan, $script)
     if ((& $scan status) -ne 'daily') { throw 'Missing daily schedule' }
     if ((& $scan weekly) -ne 'weekly') { throw 'Weekly schedule failed' }
+    $global:koiosTestTask.Triggers[0].DaysOfWeek = 4
+    try {
+        & $scan start
+        throw 'Unexpected day allowed'
+    } catch {
+        if ($_.Exception.Message -ne 'Unexpected weekly interval') { throw }
+    }
+    if ($global:startedTask) { throw 'Invalid trigger started a scan' }
+    $global:koiosTestTask.Triggers[0].DaysOfWeek = 2
     if ((& $scan start) -ne 'weekly' -or $global:startedTask -ne $global:koiosTestTask.TaskName) {
         throw 'Manual scan failed'
     }

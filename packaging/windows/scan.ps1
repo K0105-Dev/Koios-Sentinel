@@ -11,6 +11,8 @@ if (!(Test-Path -LiteralPath (Join-Path $bin '.managed') -PathType Leaf) -or
     $task.Principal.UserId -notin @($identity.Name,$identity.User.Value) -or $task.Triggers.Count -ne 1) {
     throw 'Unexpected observation task'
 }
+. (Join-Path $PSScriptRoot 'schedule.ps1')
+$frequency = Get-KoiosScanFrequency $task $identity
 if ($Action -ne 'status' -and (Test-Path -LiteralPath (Join-Path $env:LOCALAPPDATA 'Koios Sentinel\state\stopped'))) {
     throw 'Observation paused'
 }
@@ -24,8 +26,9 @@ if ($Action -eq 'start') {
     }
     $task = Set-ScheduledTask -TaskName $name -TaskPath '\' -Trigger $trigger
 }
-switch ($task.Triggers[0].CimClass.CimClassName) {
-    'MSFT_TaskDailyTrigger' { 'daily' }
-    'MSFT_TaskWeeklyTrigger' { 'weekly' }
-    default { throw 'Unknown schedule' }
+if ($Action -in 'daily','weekly') {
+    $task = Get-ScheduledTask -TaskPath '\' -TaskName $name
+    $frequency = Get-KoiosScanFrequency $task $identity
+    if ($frequency -ne $Action) { throw 'Schedule change could not be confirmed' }
 }
+$frequency

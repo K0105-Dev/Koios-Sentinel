@@ -15,9 +15,11 @@ archive = dest.parent / 'koios-windows-amd64.zip'
 with zipfile.ZipFile(archive, 'w', zipfile.ZIP_DEFLATED) as bundle:
     bundle.write(exe, exe.name)
     bundle.writestr(exe.name + '.sha256', hashlib.sha256(exe.read_bytes()).hexdigest())
+    bundle.write(Path(__file__).with_name('verify.py'), 'verify.py')
     bundle.write(Path(__file__).with_name('install.ps1'), 'install.ps1')
     bundle.write(Path(__file__).with_name('dashboard.py'), 'dashboard.py')
     bundle.write(Path(__file__).with_name('popup.py'), 'popup.py')
+    bundle.write(Path(__file__).with_name('schedule.ps1'), 'schedule.ps1')
     bundle.write(Path(__file__).with_name('scan.ps1'), 'scan.ps1')
     source = repo / 'src/koios_sentinel'
     for name in ('__init__', 'alerts', 'dashboard', 'defender', 'devices', 'policy', 'review', 'scanner', 'scan_control', 'store'):
@@ -26,7 +28,7 @@ with zipfile.ZipFile(archive, 'w', zipfile.ZIP_DEFLATED) as bundle:
         if file.is_file():
             bundle.write(file, file.relative_to(source.parent))
     viewer = [name for name in bundle.namelist() if name.startswith('koios_sentinel/')
-              or name in ('dashboard.py', 'popup.py', 'scan.ps1')]
+              or name in ('dashboard.py', 'popup.py', 'scan.ps1', 'schedule.ps1')]
     bundle.writestr('viewer.sha256', ''.join(
         f'{hashlib.sha256(bundle.read(name)).hexdigest()}  {name}\n' for name in sorted(viewer)))
 print(archive)
